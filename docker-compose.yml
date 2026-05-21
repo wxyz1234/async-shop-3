@@ -1,0 +1,94 @@
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: async_shop
+      POSTGRES_USER: async_shop
+      POSTGRES_PASSWORD: async_shop
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+
+  temporal:
+    image: temporalio/auto-setup:1.29
+    depends_on:
+      - postgres
+    environment:
+      DB: postgresql
+      POSTGRES_SEEDS: postgres
+      DB_PORT: 5432
+      POSTGRES_USER: async_shop
+      POSTGRES_PWD: async_shop
+    ports:
+      - "7233:7233"
+
+  temporal-ui:
+    image: temporalio/ui:2.38.3
+    depends_on:
+      - temporal
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+    ports:
+      - "8080:8080"
+
+  api:
+    build: .
+    command: uv run async-shop-api
+    depends_on:
+      - postgres
+      - temporal
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: async_shop
+      POSTGRES_USER: async_shop
+      POSTGRES_PASSWORD: async_shop
+      TEMPORAL_ADDRESS: temporal:7233
+    ports:
+      - "8000:8000"
+
+  worker-pool:
+    build: .
+    command: uv run async-shop-worker
+    depends_on:
+      - postgres
+      - temporal
+      - mock-inventory
+      - mock-payment
+      - mock-logistics
+    environment:
+      POSTGRES_HOST: postgres
+      TEMPORAL_ADDRESS: temporal:7233
+      WORKER_POOL_SIZE: 4
+
+  mock-inventory:
+    build: .
+    command: uv run async-shop-mock-inventory
+    environment:
+      POSTGRES_HOST: postgres
+      TEMPORAL_ADDRESS: temporal:7233
+    ports:
+      - "8101:8101"
+
+  mock-payment:
+    build: .
+    command: uv run async-shop-mock-payment
+    environment:
+      POSTGRES_HOST: postgres
+      TEMPORAL_ADDRESS: temporal:7233
+      PAYMENT_CALLBACK_DROP_RATE: 0.0
+      PAYMENT_CALLBACK_DUPLICATE_RATE: 0.0
+    ports:
+      - "8102:8102"
+
+  mock-logistics:
+    build: .
+    command: uv run async-shop-mock-logistics
+    environment:
+      POSTGRES_HOST: postgres
+      TEMPORAL_ADDRESS: temporal:7233
+    ports:
+      - "8103:8103"
+
+volumes:
+  postgres-data:

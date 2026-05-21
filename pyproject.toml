@@ -10,7 +10,15 @@ dependencies = [
   "temporalio>=1.8.0",
   "pydantic>=2.8.0",
   "asyncpg>=0.29.0",
+  "pyyaml>=6.0.0",
 ]
+
+[project.scripts]
+async-shop-api = "async_shop.apps.management.main:main"
+async-shop-worker = "async_shop.apps.worker.main:main"
+async-shop-mock-inventory = "async_shop.apps.mocks.inventory:main"
+async-shop-mock-payment = "async_shop.apps.mocks.payment:main"
+async-shop-mock-logistics = "async_shop.apps.mocks.logistics:main"
 
 [dependency-groups]
 dev = [
