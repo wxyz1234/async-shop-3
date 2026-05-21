@@ -20,6 +20,20 @@ uv run pytest
 python3 -m unittest tests/workflows/test_order_workflow.py
 ```
 
+## 管理 API
+
+阶段三管理 API 由 `async_shop.apps.management.main:create_app` 创建 FastAPI 应用，
+当前提供最小可测试版本：
+
+- `POST /api/v1/orders`
+- `GET /api/v1/orders/{order_id}`
+- `POST /api/v1/orders/{order_id}/cancel`
+- `POST /api/v1/orders/{order_id}/returns`
+- `POST /api/v1/payment-callbacks/mock`
+
+API 核心逻辑在 `async_shop.apps.management_api` 中，可用内存 repository 和
+Temporal fake 在没有 FastAPI 依赖的环境中运行单元测试。
+
 ## 文档索引
 
 - `docs/architecture.md`：Temporal 工作流架构设计。
