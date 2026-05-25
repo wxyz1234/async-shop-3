@@ -13,7 +13,7 @@
 2. 启动基础设施和服务：
 
    ```bash
-   docker compose up -d postgres temporal temporal-ui api worker-pool mock-inventory mock-payment mock-logistics
+   docker compose up -d postgres temporal temporal-ui management-api workflow-worker inventory-mock payment-mock logistics-mock
    ```
 
 3. 验证管理 API 健康检查：
@@ -40,7 +40,7 @@
 ## 故障注入
 
 Mock 服务通过环境变量和后续 `/__mock/profile` 接口表达故障模型。当前配置入口在
-`async_shop.config.MockSettings`，Docker Compose 已为支付回调预留以下变量：
+`async_shop_shared.config.MockSettings`，Docker Compose 已为支付回调预留以下变量：
 
 - `MOCK_FAILURE_RATE`：模拟第三方 5xx 或业务失败概率。
 - `MOCK_TIMEOUT_RATE`：模拟调用超时概率。
@@ -49,7 +49,7 @@ Mock 服务通过环境变量和后续 `/__mock/profile` 接口表达故障模�
 - `PAYMENT_CALLBACK_DROP_RATE`：支付回调丢失概率。
 - `PAYMENT_CALLBACK_DUPLICATE_RATE`：支付回调重复概率。
 
-本地验证支付回调丢失兜底时，可以将 `mock-payment` 的
+本地验证支付回调丢失兜底时，可以将 `payment-mock` 的
 `PAYMENT_CALLBACK_DROP_RATE` 调高到 `1.0`，重启服务后观察工作流是否通过账单查询继续推进。
 如果只需要验证补偿路径，优先使用 `tests.workflows.test_order_workflow` 中的脚本化 Activity Gateway，
 这样不会依赖外部容器状态。
@@ -84,3 +84,17 @@ Mock 服务通过环境变量和后续 `/__mock/profile` 接口表达故障模�
 
 重放成功的验收标准是：订单最终状态符合业务预期，补偿动作没有重复扣款、重复入库或重复退款，日志链路可以用
 `order_id` 串起完整执行过程。
+
+## 服务目录与镜像
+
+运行时镜像由各服务自己的 Dockerfile 构建：
+
+- `services/management_api/Dockerfile`
+- `services/workflow_worker/Dockerfile`
+- `services/inventory_mock/Dockerfile`
+- `services/payment_mock/Dockerfile`
+- `services/logistics_mock/Dockerfile`
+
+Docker 构建上下文仍为仓库根目录，以便镜像复制 `services/`、`async_shop_shared/`、`migrations/`
+和根依赖文件。容器内部服务发现使用 Compose 服务名：`management-api`、`workflow-worker`、
+`inventory-mock`、`payment-mock`、`logistics-mock`。

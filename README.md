@@ -20,10 +20,27 @@ uv run pytest
 python3 -m unittest tests/workflows/test_order_workflow.py
 ```
 
+## 服务目录
+
+运行时服务统一放在 `services/` 下，每个服务目录包含自己的 `app/` 和 `Dockerfile`：
+
+- `services/management_api`：管理 API，对外提供订单、取消、退货和支付回调接口。
+- `services/workflow_worker`：Temporal Worker，执行订单和退货工作流。
+- `services/inventory_mock`：库存 Mock 服务。
+- `services/payment_mock`：支付 Mock 服务。
+- `services/logistics_mock`：物流 Mock 服务。
+
+每个 `app/` 内按 `api/`、`domain/`、`application/`、`infrastructure/`、`config.py`
+展开。跨服务共享的配置、契约、状态模型、数据库基础能力和观测 helper 放在
+`async_shop_shared/`；运行服务不再以 `async_shop.apps.*` 作为正式入口。
+
+Docker Compose 服务名使用连字符：`management-api`、`workflow-worker`、
+`inventory-mock`、`payment-mock`、`logistics-mock`。
+
 ## 管理 API
 
-阶段三管理 API 由 `async_shop.apps.management.main:create_app` 创建 FastAPI 应用，
-当前提供最小可测试版本：
+管理 API 由 `services.management_api.app.main:create_app` 创建 FastAPI 应用，
+当前提供：
 
 - `POST /api/v1/orders`
 - `GET /api/v1/orders/{order_id}`
@@ -31,8 +48,13 @@ python3 -m unittest tests/workflows/test_order_workflow.py
 - `POST /api/v1/orders/{order_id}/returns`
 - `POST /api/v1/payment-callbacks/mock`
 
-API 核心逻辑在 `async_shop.apps.management_api` 中，可用内存 repository 和
+API 核心逻辑在 `services.management_api.app.application` 中，可用内存 repository 和
 Temporal fake 在没有 FastAPI 依赖的环境中运行单元测试。
+
+## 开发规则
+
+任何架构、接口或行为修改必须先更新对应文档，再更新测试或 BDD 用例，最后实现代码。
+重构服务边界时，第一批变更必须是文档专用提交，不混入测试或代码迁移。
 
 ## 文档索引
 

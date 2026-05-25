@@ -10,6 +10,30 @@ Worker 执行 Activity，并与 PostgreSQL、库存 Mock、支付 Mock、物流 
 - `OrderWorkflow`：正常下单履约、支付失败、库存失败、运输中取消。
 - `ReturnRefundWorkflow`：完成订单后的退货、逆向物流、库存入库、支付退款。
 
+## 服务边界
+
+运行时服务采用 `services/` 下的 5 个独立服务目录：
+
+- `services/management_api`：管理 API，负责 HTTP 请求模型、路由、订单应用服务、
+  repository 适配和 Temporal client 适配。
+- `services/workflow_worker`：Temporal Worker，负责工作流注册、Activity 注册、
+  Worker 资源池、健康检查和 Activity 对外部服务的 HTTP 适配。
+- `services/inventory_mock`：库存 Mock 服务，负责库存领域模型、HTTP API 和故障注入 profile。
+- `services/payment_mock`：支付 Mock 服务，负责账单、支付状态、退款和回调故障注入。
+- `services/logistics_mock`：物流 Mock 服务，负责正向、回滚、逆向物流事件。
+
+每个服务目录都包含 `app/main.py`、`app/api/`、`app/domain/`、`app/application/`、
+`app/infrastructure/`、`app/config.py` 和服务自己的 `Dockerfile`。服务内部可以按自身需要
+继续拆分模块，但跨服务共享能力只能放入 `async_shop_shared/`。
+
+`async_shop_shared/` 只承载共享契约和基础能力，例如配置对象、订单状态枚举、数据库 schema、
+通用 repository 基类、可观测性 helper。具体 HTTP 路由、mock 业务规则、工作流注册和服务启动逻辑
+归属各自服务，不再放在 `async_shop.apps.*`。
+
+Docker Compose 使用领域化服务名：`management-api`、`workflow-worker`、`inventory-mock`、
+`payment-mock`、`logistics-mock`。容器内部调用使用这些服务名，例如
+`http://inventory-mock:8001`、`http://payment-mock:8002`、`http://logistics-mock:8003`。
+
 ## OrderWorkflow
 
 ```mermaid

@@ -5,13 +5,32 @@
 在当前 Temporal 工作流核心的基础上，继续完成一个可本地运行、可测试、可替换 Mock 的异步购物付费平台。
 开发顺序遵循 DDD 领域建模、BDD 行为描述、TDD 测试驱动、再实现代码。
 
+所有架构、接口或行为修改必须先更新文档，再更新测试或 BDD 用例，最后实现代码。服务边界重构类工作
+必须先提交文档专用变更，再提交测试和代码迁移。
+
+## 目标服务结构
+
+运行时服务统一放在 5 个 `services/<service>/` 目录中：
+
+- `services/management_api`
+- `services/workflow_worker`
+- `services/inventory_mock`
+- `services/payment_mock`
+- `services/logistics_mock`
+
+每个服务包含 `Dockerfile` 和 `app/`。`app/` 内部按完整 DDD 服务结构展开：
+`main.py`、`api/`、`domain/`、`application/`、`infrastructure/`、`config.py`。
+跨服务共享代码放入 `async_shop_shared/`，只包含契约、配置、状态模型、数据库基础设施和观测 helper。
+旧的 `async_shop.apps.*`、`async_shop.mocks.*`、`async_shop.workflows.*`、`async_shop.worker.*`
+以及 `servers/*` 不再作为正式入口。
+
 ## 阶段一：项目运行骨架
 
 产物：
 
 - 使用 uv 固定 Python 3.14 项目环境，生成并提交 `uv.lock`。
 - 初始化 FastAPI 管理服务入口、Temporal Worker 启动入口、三个 Mock 服务入口。
-- 增加 Docker Compose：PostgreSQL 18、Temporal、Temporal UI、API、Worker、库存 Mock、支付 Mock、物流 Mock。
+- 增加 Docker Compose：PostgreSQL 18、Temporal、Temporal UI、Management API、Workflow Worker、库存 Mock、支付 Mock、物流 Mock。
 - 增加统一配置模块，读取 `.env` 并区分本地、测试、容器环境。
 
 验收：

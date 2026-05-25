@@ -10,6 +10,21 @@
 - 额外覆盖支付回调丢失时，通过账单查询兜底完成支付确认。
 - `tests/e2e/test_management_api.py` 覆盖管理 API `/health` 的最小集成契约。
 
+## 服务化测试约束
+
+端到端和集成测试必须引用新的服务包与共享包：
+
+- 管理 API：`services.management_api.app`
+- Worker：`services.workflow_worker.app`
+- 库存 Mock：`services.inventory_mock.app`
+- 支付 Mock：`services.payment_mock.app`
+- 物流 Mock：`services.logistics_mock.app`
+- 共享契约：`async_shop_shared`
+
+测试不再引用 `async_shop.apps.*`、`async_shop.mocks.*`、`async_shop.workflows.*`、
+`async_shop.worker.*` 或 `servers/*`。真实服务 e2e 使用 Compose 服务名
+`management-api`、`workflow-worker`、`inventory-mock`、`payment-mock`、`logistics-mock`。
+
 ## 运行命令
 
 完整测试发现命令：
