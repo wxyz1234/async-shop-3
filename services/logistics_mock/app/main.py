@@ -1,12 +1,22 @@
 
 from typing import Any
 
-from async_shop_shared.mocks.app_profile import profile_from_settings, profile_to_dict, replace_profile
 from async_shop_shared.config import AppSettings
-from services.logistics_mock.app.domain.service import LogisticsDirection, LogisticsMockService
+from async_shop_shared.mocks.app_profile import (
+    profile_from_settings,
+    profile_to_dict,
+    replace_profile,
+)
+from services.logistics_mock.app.domain.service import (
+    LogisticsDirection,
+    LogisticsMockService,
+    LogisticsPersistence,
+)
+from services.logistics_mock.app.infrastructure.repository import PostgresLogisticsPersistence
 
 
 _profile = profile_from_settings()
+_persistence: LogisticsPersistence | None = None
 
 
 class LogisticsMockHttpApi:
@@ -44,6 +54,7 @@ class LogisticsMockHttpApi:
         return {"shipment_id": shipment_id, "event_type": "DELIVERED"}
 
     async def rollback(self, shipment_id: str) -> dict[str, str]:
+        await self._service.rollback(shipment_id)
         _append_once(self._rolled_back_shipments, shipment_id)
         return {"shipment_id": shipment_id, "rolled_back": "true"}
 
@@ -66,6 +77,10 @@ class LogisticsMockHttpApi:
 _api = LogisticsMockHttpApi()
 
 
+def _service_for_profile() -> LogisticsMockService:
+    return LogisticsMockService(_profile, persistence=_persistence)
+
+
 def describe_service(settings: AppSettings | None = None) -> dict[str, object]:
     profile = profile_from_settings(settings) if settings is not None else _profile
     return {"service": "logistics-mock", "profile": profile_to_dict(profile)}
@@ -78,11 +93,15 @@ def get_profile() -> dict[str, int | float]:
 def put_profile(values: dict[str, int | float]) -> dict[str, int | float]:
     global _profile, _api
     _profile = replace_profile(values)
-    _api = LogisticsMockHttpApi(LogisticsMockService(_profile))
+    _api = LogisticsMockHttpApi(_service_for_profile())
     return get_profile()
 
 
 def create_app():
+    global _api, _persistence
+    _persistence = PostgresLogisticsPersistence(AppSettings.from_mapping().postgres)
+    _api = LogisticsMockHttpApi(_service_for_profile())
+
     try:
         from fastapi import FastAPI
         from pydantic import BaseModel, Field

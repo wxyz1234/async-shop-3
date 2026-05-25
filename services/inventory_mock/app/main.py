@@ -1,12 +1,18 @@
 
 from typing import Any
 
-from async_shop_shared.mocks.app_profile import profile_from_settings, profile_to_dict, replace_profile
 from async_shop_shared.config import AppSettings
-from services.inventory_mock.app.domain.service import InventoryMockService
+from async_shop_shared.mocks.app_profile import (
+    profile_from_settings,
+    profile_to_dict,
+    replace_profile,
+)
+from services.inventory_mock.app.domain.service import InventoryMockService, InventoryPersistence
+from services.inventory_mock.app.infrastructure.repository import PostgresInventoryPersistence
 
 
 _profile = profile_from_settings()
+_persistence: InventoryPersistence | None = None
 
 
 class InventoryMockHttpApi:
@@ -71,6 +77,10 @@ class InventoryMockHttpApi:
 _api = InventoryMockHttpApi()
 
 
+def _service_for_profile() -> InventoryMockService:
+    return InventoryMockService(_profile, persistence=_persistence)
+
+
 def describe_service(settings: AppSettings | None = None) -> dict[str, object]:
     profile = profile_from_settings(settings) if settings is not None else _profile
     return {"service": "inventory-mock", "profile": profile_to_dict(profile)}
@@ -83,11 +93,15 @@ def get_profile() -> dict[str, int | float]:
 def put_profile(values: dict[str, int | float]) -> dict[str, int | float]:
     global _profile, _api
     _profile = replace_profile(values)
-    _api = InventoryMockHttpApi(InventoryMockService(_profile))
+    _api = InventoryMockHttpApi(_service_for_profile())
     return get_profile()
 
 
 def create_app():
+    global _api, _persistence
+    _persistence = PostgresInventoryPersistence(AppSettings.from_mapping().postgres)
+    _api = InventoryMockHttpApi(_service_for_profile())
+
     try:
         from fastapi import FastAPI
         from pydantic import BaseModel, Field

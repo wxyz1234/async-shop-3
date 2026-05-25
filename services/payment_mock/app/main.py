@@ -1,12 +1,22 @@
 
 from typing import Any
 
-from async_shop_shared.mocks.app_profile import profile_from_settings, profile_to_dict, replace_profile
 from async_shop_shared.config import AppSettings
-from services.payment_mock.app.domain.service import PaymentMockService, PaymentStatus
+from async_shop_shared.mocks.app_profile import (
+    profile_from_settings,
+    profile_to_dict,
+    replace_profile,
+)
+from services.payment_mock.app.domain.service import (
+    PaymentMockService,
+    PaymentPersistence,
+    PaymentStatus,
+)
+from services.payment_mock.app.infrastructure.repository import PostgresPaymentPersistence
 
 
 _profile = profile_from_settings()
+_persistence: PaymentPersistence | None = None
 
 
 class PaymentMockHttpApi:
@@ -80,6 +90,10 @@ class PaymentMockHttpApi:
 _api = PaymentMockHttpApi()
 
 
+def _service_for_profile() -> PaymentMockService:
+    return PaymentMockService(_profile, persistence=_persistence)
+
+
 def describe_service(settings: AppSettings | None = None) -> dict[str, object]:
     profile = profile_from_settings(settings) if settings is not None else _profile
     return {
@@ -95,11 +109,15 @@ def get_profile() -> dict[str, int | float]:
 def put_profile(values: dict[str, int | float]) -> dict[str, int | float]:
     global _profile, _api
     _profile = replace_profile(values)
-    _api = PaymentMockHttpApi(PaymentMockService(_profile))
+    _api = PaymentMockHttpApi(_service_for_profile())
     return get_profile()
 
 
 def create_app():
+    global _api, _persistence
+    _persistence = PostgresPaymentPersistence(AppSettings.from_mapping().postgres)
+    _api = PaymentMockHttpApi(_service_for_profile())
+
     try:
         from fastapi import FastAPI, HTTPException
         from pydantic import BaseModel, Field

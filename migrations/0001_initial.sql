@@ -68,13 +68,31 @@ CREATE TABLE IF NOT EXISTS inventory_mock.stocks (
 );
 
 CREATE TABLE IF NOT EXISTS inventory_mock.inventory_locks (
-    lock_id TEXT PRIMARY KEY,
+    lock_id TEXT NOT NULL,
     order_id TEXT NOT NULL,
     product_id TEXT NOT NULL,
     quantity INTEGER NOT NULL,
     state TEXT NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (lock_id, product_id)
 );
+
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1
+        FROM pg_constraint c
+        JOIN pg_class t ON t.oid = c.conrelid
+        JOIN pg_namespace n ON n.oid = t.relnamespace
+        WHERE n.nspname = 'inventory_mock'
+          AND t.relname = 'inventory_locks'
+          AND c.conname = 'inventory_locks_pkey'
+          AND pg_get_constraintdef(c.oid) = 'PRIMARY KEY (lock_id)'
+    ) THEN
+        ALTER TABLE inventory_mock.inventory_locks DROP CONSTRAINT inventory_locks_pkey;
+        ALTER TABLE inventory_mock.inventory_locks ADD PRIMARY KEY (lock_id, product_id);
+    END IF;
+END $$;
 
 CREATE TABLE IF NOT EXISTS payment_mock.payment_bills (
     bill_id TEXT PRIMARY KEY,

@@ -1,6 +1,7 @@
 
 from dataclasses import dataclass
 from enum import Enum
+from typing import Protocol
 
 from async_shop_shared.mocks.profile import MockProfile
 
@@ -69,9 +70,22 @@ class InventoryInboundResult:
     items: dict[str, int]
 
 
+class InventoryPersistence(Protocol):
+    async def record_stock_snapshot(self, snapshot: StockSnapshot) -> None:
+        ...
+
+    async def record_inventory_lock(self, lock: InventoryLock) -> None:
+        ...
+
+
 class InventoryMockService:
-    def __init__(self, profile: MockProfile | None = None) -> None:
+    def __init__(
+        self,
+        profile: MockProfile | None = None,
+        persistence: InventoryPersistence | None = None,
+    ) -> None:
         self.profile = profile or MockProfile()
+        self._persistence = persistence
         self._on_hand: dict[str, int] = {}
         self._locked: dict[str, int] = {}
         self._locks: dict[str, InventoryLock] = {}
@@ -110,6 +124,8 @@ class InventoryMockService:
             order_id=order_id,
             items=dict(items),
         )
+        await self._record_lock(self._locks[idempotency_key])
+        await self._record_stock_snapshots(items)
         return InventoryLockResult(idempotency_key, order_id, dict(items))
 
     async def cancel_lock(self, lock_id: str) -> InventoryCancelResult:
@@ -123,6 +139,8 @@ class InventoryMockService:
         for sku, quantity in lock.items.items():
             self._locked[sku] = self._locked.get(sku, 0) - quantity
         lock.status = InventoryLockStatus.CANCELLED
+        await self._record_lock(lock)
+        await self._record_stock_snapshots(lock.items)
         return InventoryCancelResult(lock_id, cancelled=True)
 
     async def outbound(self, lock_id: str) -> InventoryOutboundResult:
@@ -137,6 +155,8 @@ class InventoryMockService:
             self._on_hand[sku] = self._on_hand.get(sku, 0) - quantity
             self._locked[sku] = self._locked.get(sku, 0) - quantity
         lock.status = InventoryLockStatus.OUTBOUND
+        await self._record_lock(lock)
+        await self._record_stock_snapshots(lock.items)
         return InventoryOutboundResult(lock_id, outbound=True)
 
     async def inbound(self, order_id: str, items: dict[str, int]) -> InventoryInboundResult:
@@ -145,6 +165,7 @@ class InventoryMockService:
         for sku, quantity in items.items():
             self._on_hand[sku] = self._on_hand.get(sku, 0) + quantity
             self._locked.setdefault(sku, 0)
+        await self._record_stock_snapshots(items)
         return InventoryInboundResult(order_id=order_id, inbound=True, items=dict(items))
 
     def _require_lock(self, lock_id: str) -> InventoryLock:
@@ -161,3 +182,21 @@ class InventoryMockService:
                 raise ValueError("sku must not be empty")
             if quantity <= 0:
                 raise ValueError("quantity must be positive")
+
+    async def _record_lock(self, lock: InventoryLock) -> None:
+        if self._persistence is None:
+            return
+        await self._persistence.record_inventory_lock(
+            InventoryLock(
+                lock_id=lock.lock_id,
+                order_id=lock.order_id,
+                items=dict(lock.items),
+                status=lock.status,
+            )
+        )
+
+    async def _record_stock_snapshots(self, items: dict[str, int]) -> None:
+        if self._persistence is None:
+            return
+        for sku in items:
+            await self._persistence.record_stock_snapshot(self.stock_of(sku))
