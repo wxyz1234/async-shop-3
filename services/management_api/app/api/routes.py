@@ -16,4 +16,5 @@ def route_specs() -> list[RouteSpec]:
         RouteSpec("POST", "/api/v1/payment-callbacks/mock"),
         RouteSpec("GET", "/internal/orders/{order_id}/workflow-input"),
         RouteSpec("POST", "/internal/orders/{order_id}/states"),
+        RouteSpec("POST", "/internal/orders/{order_id}/logistics"),
     ]

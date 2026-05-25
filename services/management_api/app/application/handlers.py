@@ -94,6 +94,12 @@ class ManagementApi:
         await self.repository.record_state(order_id, order_state)
         return {"order_id": order_id, "state": order_state.value}
 
+    async def record_logistics(self, order_id: str, payload: dict[str, Any]) -> dict[str, str]:
+        shipment_id = self._required_text(payload, "shipment_id")
+        status = self._required_text(payload, "status")
+        await self.repository.record_logistics(order_id, shipment_id=shipment_id, status=status)
+        return {"order_id": order_id, "shipment_id": shipment_id, "status": status}
+
     def _validated_items(self, raw_items: Any) -> list[dict[str, Any]]:
         if not isinstance(raw_items, list) or not raw_items:
             raise ValueError("order must contain at least one item")

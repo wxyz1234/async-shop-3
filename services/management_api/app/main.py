@@ -102,6 +102,10 @@ def create_app(settings: AppSettings | None = None):
     class InternalStateRequest(BaseModel):
         state: str = Field(min_length=1)
 
+    class InternalLogisticsRequest(BaseModel):
+        shipment_id: str = Field(min_length=1)
+        status: str = Field(min_length=1)
+
     @app.get("/health")
     async def health():
         return {"status": "ok", "env": settings.app_env}
@@ -179,6 +183,13 @@ def create_app(settings: AppSettings | None = None):
     async def record_workflow_state(order_id: str, request: InternalStateRequest):
         try:
             return await management_api.record_workflow_state(order_id, request.state)
+        except (KeyError, ValueError) as exc:
+            raise _api_error(exc) from exc
+
+    @app.post("/internal/orders/{order_id}/logistics")
+    async def record_logistics(order_id: str, request: InternalLogisticsRequest):
+        try:
+            return await management_api.record_logistics(order_id, request.model_dump())
         except (KeyError, ValueError) as exc:
             raise _api_error(exc) from exc
 

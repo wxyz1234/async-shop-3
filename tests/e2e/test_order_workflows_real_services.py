@@ -20,6 +20,7 @@ class RealOrderResult:
     final_state: OrderState
     state_history: list[OrderState]
     activity_log: dict[str, list[str]]
+    logistics: dict[str, str] | None
 
 
 @unittest.skipUnless(
@@ -46,6 +47,10 @@ class RealServiceOrderWorkflowE2ETests(unittest.TestCase):
         )
         self.assertEqual([result.order_id], result.activity_log["outbound_orders"])
         self.assertEqual([], result.activity_log["refunded_bills"])
+        self.assertEqual(
+            {"shipment_id": f"ship-{result.order_id}-outbound", "status": "USER_RECEIVED"},
+            result.logistics,
+        )
 
     def test_feature_scenario_completed_order_return_refunds(self):
         completed = self._create_and_wait("sku-return", OrderState.COMPLETED)
@@ -71,6 +76,10 @@ class RealServiceOrderWorkflowE2ETests(unittest.TestCase):
             [f"bill-{completed.order_id}"],
             result.activity_log["refunded_bills"],
         )
+        self.assertEqual(
+            {"shipment_id": f"ship-{completed.order_id}-return", "status": "WAREHOUSE_RECEIVED"},
+            result.logistics,
+        )
 
     def test_feature_scenario_shipping_cancel_rolls_back_and_refunds(self):
         result = self._create_and_wait("sku-shipping-cancel", OrderState.REFUND_COMPLETED)
@@ -84,6 +93,10 @@ class RealServiceOrderWorkflowE2ETests(unittest.TestCase):
         )
         self.assertEqual([result.order_id], result.activity_log["inbound_orders"])
         self.assertEqual([f"bill-{result.order_id}"], result.activity_log["refunded_bills"])
+        self.assertEqual(
+            {"shipment_id": f"ship-{result.order_id}-outbound", "status": "ROLLED_BACK"},
+            result.logistics,
+        )
 
     def test_feature_scenario_payment_failure_releases_inventory(self):
         result = self._create_and_wait("sku-payment-failure", OrderState.PAYMENT_FAILED)
@@ -155,6 +168,7 @@ def _result_from_response(response: dict[str, object]) -> RealOrderResult:
         final_state=OrderState(str(response["state"])),
         state_history=[OrderState(state) for state in response["state_history"]],
         activity_log=response["activity_log"],  # type: ignore[arg-type]
+        logistics=response["logistics"],  # type: ignore[arg-type]
     )
 
 

@@ -37,9 +37,17 @@ CREATE TABLE IF NOT EXISTS orders.orders (
     total_currency TEXT NOT NULL DEFAULT 'CNY',
     workflow_id TEXT,
     run_id TEXT,
+    logistics_shipment_id TEXT,
+    logistics_status TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+ALTER TABLE orders.orders
+    ADD COLUMN IF NOT EXISTS logistics_shipment_id TEXT;
+
+ALTER TABLE orders.orders
+    ADD COLUMN IF NOT EXISTS logistics_status TEXT;
 
 CREATE TABLE IF NOT EXISTS orders.order_items (
     order_id TEXT NOT NULL REFERENCES orders.orders (order_id),

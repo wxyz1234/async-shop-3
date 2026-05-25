@@ -60,11 +60,16 @@ class MockHttpServerContractTests(unittest.TestCase):
                 {"order_id": "order-1", "direction": "OUTBOUND", "scenario": "shipping_cancel"}
             )
         )
+        first = asyncio.run(api.next_event(shipment["shipment_id"]))
         outcome = asyncio.run(api.next_event(shipment["shipment_id"]))
         asyncio.run(api.rollback(shipment["shipment_id"]))
 
         self.assertEqual("ship-order-1-outbound", shipment["shipment_id"])
+        self.assertEqual("ROUTE_UPDATED", first["event_type"])
+        self.assertEqual("RECEIVED", first["status"])
         self.assertEqual("USER_CANCELLED", outcome["event_type"])
+        self.assertEqual("ROLLED_BACK", outcome["status"])
+        self.assertEqual("order-1", outcome["order_id"])
         self.assertEqual(
             ["OUTBOUND"],
             asyncio.run(api.activity_log("order-1"))["started_shipments"],

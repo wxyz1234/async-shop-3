@@ -311,6 +311,11 @@ async def start_logistics(order_id: str, direction: str) -> LogisticsShipmentRes
             "scenario": workflow_input["scenario"],
         },
     )
+    await _record_logistics_status(
+        str(response.get("order_id") or order_id),
+        str(response["shipment_id"]),
+        str(response.get("status") or "CREATED"),
+    )
     return LogisticsShipmentResult(
         shipment_id=str(response["shipment_id"]),
         direction=LogisticsDirection(str(response["direction"])),
@@ -326,16 +331,24 @@ async def next_logistics_event(
         f"{_settings().services.logistics_base_url}/shipments/"
         f"{_url_quote(shipment_id)}/next-event",
     )
+    order_id = response.get("order_id")
+    status = response.get("status")
+    if order_id and status:
+        await _record_logistics_status(str(order_id), shipment_id, str(status))
     return LogisticsOutcome(LogisticsEventType(str(response["event_type"])))
 
 
 @activity.defn
 async def rollback_logistics(shipment_id: str) -> None:
-    await _http_json(
+    response = await _http_json(
         "POST",
         f"{_settings().services.logistics_base_url}/shipments/"
         f"{_url_quote(shipment_id)}/rollback",
     )
+    order_id = response.get("order_id")
+    status = response.get("status")
+    if order_id and status:
+        await _record_logistics_status(str(order_id), shipment_id, str(status))
 
 
 @activity.defn
@@ -350,6 +363,14 @@ async def _workflow_input(order_id: str) -> dict[str, Any]:
     return await _http_json(
         "GET",
         f"{_settings().services.api_base_url}/internal/orders/{_url_quote(order_id)}/workflow-input",
+    )
+
+
+async def _record_logistics_status(order_id: str, shipment_id: str, status: str) -> None:
+    await _http_json(
+        "POST",
+        f"{_settings().services.api_base_url}/internal/orders/{_url_quote(order_id)}/logistics",
+        {"shipment_id": shipment_id, "status": status},
     )
 
 

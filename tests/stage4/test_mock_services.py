@@ -178,6 +178,26 @@ class LogisticsMockServiceTests(unittest.IsolatedAsyncioTestCase):
             [event.event_type for event in await service.events_for(outbound.shipment_id)],
         )
 
+    async def test_next_logistics_event_advances_and_records_process_status(self):
+        service = LogisticsMockService(FakeLogisticsStore())
+        shipment = await service.create_shipment("order-1", LogisticsDirection.OUTBOUND)
+
+        first = await service.next_event(shipment.shipment_id)
+        second = await service.next_event(shipment.shipment_id)
+        third = await service.next_event(shipment.shipment_id)
+
+        self.assertEqual(LogisticsEventType.RECEIVED, first.event_type)
+        self.assertEqual(LogisticsEventType.ROUTE_UPDATED, second.event_type)
+        self.assertEqual(LogisticsEventType.USER_RECEIVED, third.event_type)
+        self.assertEqual(
+            [
+                LogisticsEventType.RECEIVED,
+                LogisticsEventType.ROUTE_UPDATED,
+                LogisticsEventType.USER_RECEIVED,
+            ],
+            [event.event_type for event in await service.events_for(shipment.shipment_id)],
+        )
+
 
 class MockProfileTests(unittest.IsolatedAsyncioTestCase):
     async def test_profile_applies_delay_timeout_failures_and_business_failures(self):

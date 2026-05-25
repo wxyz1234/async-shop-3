@@ -129,7 +129,7 @@ class PostgresOrderRepository:
         await self._with_connection(self._touch_order)(order_id)
 
     async def record_logistics(self, order_id: str, *, shipment_id: str, status: str) -> None:
-        await self._with_connection(self._touch_order)(order_id)
+        await self._with_connection(self._record_logistics)(order_id, shipment_id, status)
 
     async def _save_created_order(
         self,
@@ -192,7 +192,7 @@ class PostgresOrderRepository:
         row = await connection.fetchrow(
             """
             SELECT order_id, user_id, merchant_id, state, total_amount_cent,
-                   total_currency, workflow_id
+                   total_currency, workflow_id, logistics_shipment_id, logistics_status
             FROM orders.orders
             WHERE order_id = $1
             """,
@@ -241,6 +241,14 @@ class PostgresOrderRepository:
             workflow_id=row["workflow_id"],
             state=OrderState(row["state"]),
             state_history=history,
+            logistics=(
+                {
+                    "shipment_id": row["logistics_shipment_id"],
+                    "status": row["logistics_status"],
+                }
+                if row["logistics_shipment_id"] is not None
+                else None
+            ),
         )
 
     async def _record_state(
@@ -277,6 +285,26 @@ class PostgresOrderRepository:
 
     async def _record_failure(self, connection: Any, order_id: str, reason: str) -> None:
         await self._touch_order(connection, order_id)
+
+    async def _record_logistics(
+        self,
+        connection: Any,
+        order_id: str,
+        shipment_id: str,
+        status: str,
+    ) -> None:
+        await connection.execute(
+            """
+            UPDATE orders.orders
+            SET logistics_shipment_id = $2,
+                logistics_status = $3,
+                updated_at = now()
+            WHERE order_id = $1
+            """,
+            order_id,
+            shipment_id,
+            status,
+        )
 
     async def _touch_order(self, connection: Any, order_id: str) -> None:
         await connection.execute(

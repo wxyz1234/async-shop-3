@@ -85,6 +85,9 @@ class LogisticsMockService:
         shipment_id = idempotency_key or f"ship-{order_id}-{direction.value.lower()}"
         return await self._store.create_shipment(order_id, direction, shipment_id, scenario)
 
+    async def get_shipment(self, shipment_id: str) -> Shipment:
+        return await self._require_shipment(shipment_id)
+
     async def receive_goods(self, shipment_id: str) -> LogisticsEvent:
         await self.profile.apply()
         await self._require_shipment(shipment_id)
@@ -126,6 +129,13 @@ class LogisticsMockService:
     async def rollback(self, shipment_id: str) -> LogisticsEvent:
         await self.profile.apply()
         await self._require_shipment(shipment_id)
+        events = await self._store.events_for(shipment_id)
+        if any(event.event_type == LogisticsEventType.ROLLED_BACK for event in events):
+            return LogisticsEvent(
+                shipment_id,
+                LogisticsEventType.ROLLED_BACK,
+                "shipment rolled back",
+            )
         return await self._record_event(
             shipment_id,
             LogisticsEventType.ROLLED_BACK,
@@ -136,11 +146,51 @@ class LogisticsMockService:
         await self.profile.apply()
         shipment = await self._require_shipment(shipment_id)
         scenario = await self._store.shipment_scenario(shipment_id)
+        events = await self._store.events_for(shipment_id)
+        event_types = [event.event_type for event in events]
+
+        terminal_event = self._terminal_event_for(shipment.direction, scenario)
+        if terminal_event in event_types:
+            return LogisticsEvent(shipment_id, terminal_event)
+
+        if LogisticsEventType.RECEIVED not in event_types:
+            return await self._record_event(
+                shipment_id,
+                LogisticsEventType.RECEIVED,
+                "goods received",
+            )
+
         if shipment.direction == LogisticsDirection.RETURN:
-            return LogisticsEvent(shipment_id, LogisticsEventType.WAREHOUSE_RECEIVED)
+            if LogisticsEventType.ROUTE_UPDATED not in event_types:
+                return await self._record_event(
+                    shipment_id,
+                    LogisticsEventType.ROUTE_UPDATED,
+                    "return in transit",
+                )
+            return await self._record_event(
+                shipment_id,
+                LogisticsEventType.WAREHOUSE_RECEIVED,
+                "warehouse received",
+            )
+
         if scenario == "shipping_cancel":
-            return LogisticsEvent(shipment_id, LogisticsEventType.ROLLED_BACK)
-        return LogisticsEvent(shipment_id, LogisticsEventType.USER_RECEIVED)
+            return await self._record_event(
+                shipment_id,
+                LogisticsEventType.ROLLED_BACK,
+                "shipment rolled back",
+            )
+
+        if LogisticsEventType.ROUTE_UPDATED not in event_types:
+            return await self._record_event(
+                shipment_id,
+                LogisticsEventType.ROUTE_UPDATED,
+                "package in transit",
+            )
+        return await self._record_event(
+            shipment_id,
+            LogisticsEventType.USER_RECEIVED,
+            "user received",
+        )
 
     async def events_for(self, shipment_id: str) -> list[LogisticsEvent]:
         await self._require_shipment(shipment_id)
@@ -164,3 +214,14 @@ class LogisticsMockService:
         if shipment is None:
             raise ShipmentNotFound(shipment_id)
         return shipment
+
+    def _terminal_event_for(
+        self,
+        direction: LogisticsDirection,
+        scenario: str,
+    ) -> LogisticsEventType:
+        if direction == LogisticsDirection.RETURN:
+            return LogisticsEventType.WAREHOUSE_RECEIVED
+        if scenario == "shipping_cancel":
+            return LogisticsEventType.ROLLED_BACK
+        return LogisticsEventType.USER_RECEIVED

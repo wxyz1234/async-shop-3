@@ -5,7 +5,19 @@ PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 cd "$PROJECT_ROOT"
 
-docker compose up -d --build \
+DOCKER_BIN="${DOCKER_BIN:-}"
+if [ -z "$DOCKER_BIN" ]; then
+  if command -v docker >/dev/null 2>&1; then
+    DOCKER_BIN="docker"
+  elif [ -x /Applications/Docker.app/Contents/Resources/bin/docker ]; then
+    DOCKER_BIN="/Applications/Docker.app/Contents/Resources/bin/docker"
+  else
+    echo "docker command not found; install Docker Desktop or set DOCKER_BIN" >&2
+    exit 127
+  fi
+fi
+
+"$DOCKER_BIN" compose up -d --build \
   postgres \
   temporal \
   temporal-ui \

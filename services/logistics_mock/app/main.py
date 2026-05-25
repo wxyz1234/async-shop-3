@@ -35,19 +35,34 @@ class LogisticsMockHttpApi:
             idempotency_key=shipment_id,
             scenario=scenario,
         )
-        return {"shipment_id": shipment.shipment_id, "direction": direction.value}
+        return {
+            "shipment_id": shipment.shipment_id,
+            "order_id": shipment.order_id,
+            "direction": direction.value,
+            "status": LogisticsEventType.CREATED.value,
+        }
 
     async def next_event(self, shipment_id: str) -> dict[str, str]:
         event = await self._service.next_event(shipment_id)
-        if event.event_type == LogisticsEventType.WAREHOUSE_RECEIVED:
-            return {"shipment_id": shipment_id, "event_type": "RETURN_DELIVERED"}
-        if event.event_type == LogisticsEventType.ROLLED_BACK:
-            return {"shipment_id": shipment_id, "event_type": "USER_CANCELLED"}
-        return {"shipment_id": shipment_id, "event_type": "DELIVERED"}
+        shipment = await self._service.get_shipment(shipment_id)
+        return {
+            "shipment_id": shipment_id,
+            "order_id": shipment.order_id,
+            "direction": shipment.direction.value,
+            "status": event.event_type.value,
+            "event_type": _workflow_event_type(event.event_type),
+        }
 
     async def rollback(self, shipment_id: str) -> dict[str, str]:
-        await self._service.rollback(shipment_id)
-        return {"shipment_id": shipment_id, "rolled_back": "true"}
+        event = await self._service.rollback(shipment_id)
+        shipment = await self._service.get_shipment(shipment_id)
+        return {
+            "shipment_id": shipment_id,
+            "order_id": shipment.order_id,
+            "direction": shipment.direction.value,
+            "status": event.event_type.value,
+            "rolled_back": "true",
+        }
 
     async def activity_log(self, order_id: str) -> dict[str, list[str]]:
         return await self._service.activity_log(order_id)
@@ -151,6 +166,16 @@ def _required_text(payload: dict[str, Any], key: str) -> str:
 
 def _direction(value: str) -> LogisticsDirection:
     return LogisticsDirection(value)
+
+
+def _workflow_event_type(event_type: LogisticsEventType) -> str:
+    if event_type == LogisticsEventType.WAREHOUSE_RECEIVED:
+        return "RETURN_DELIVERED"
+    if event_type == LogisticsEventType.ROLLED_BACK:
+        return "USER_CANCELLED"
+    if event_type == LogisticsEventType.USER_RECEIVED:
+        return "DELIVERED"
+    return "ROUTE_UPDATED"
 
 
 def _require_api() -> LogisticsMockHttpApi:

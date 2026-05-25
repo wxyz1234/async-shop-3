@@ -208,6 +208,43 @@ class ManagementApiTests(unittest.IsolatedAsyncioTestCase):
         snapshot = await self.repository.get_order("order-1")
         self.assertEqual(OrderState.PAYMENT_PENDING, snapshot.state)
 
+    async def test_internal_record_logistics_updates_order_snapshot_for_worker(self):
+        await self.repository.save_created_order(
+            order_id="order-1",
+            user_id="user-1",
+            merchant_id="merchant-1",
+            items=[
+                {
+                    "product_id": "sku-1",
+                    "quantity": 1,
+                    "unit_price_cent": 500,
+                    "currency": "CNY",
+                }
+            ],
+            total_amount_cent=500,
+            currency="CNY",
+            workflow_id="orders/order-1",
+        )
+
+        response = await self.api.record_logistics(
+            "order-1",
+            {"shipment_id": "ship-order-1-outbound", "status": "RECEIVED"},
+        )
+
+        self.assertEqual(
+            {
+                "order_id": "order-1",
+                "shipment_id": "ship-order-1-outbound",
+                "status": "RECEIVED",
+            },
+            response,
+        )
+        snapshot = await self.repository.get_order("order-1")
+        self.assertEqual(
+            {"shipment_id": "ship-order-1-outbound", "status": "RECEIVED"},
+            snapshot.logistics,
+        )
+
     def test_route_specs_match_stage3_development_plan(self):
         self.assertEqual(
             [
@@ -218,6 +255,7 @@ class ManagementApiTests(unittest.IsolatedAsyncioTestCase):
                 ("POST", "/api/v1/payment-callbacks/mock"),
                 ("GET", "/internal/orders/{order_id}/workflow-input"),
                 ("POST", "/internal/orders/{order_id}/states"),
+                ("POST", "/internal/orders/{order_id}/logistics"),
             ],
             [(route.method, route.path) for route in route_specs()],
         )
@@ -239,6 +277,7 @@ class ManagementApiTests(unittest.IsolatedAsyncioTestCase):
                 ("POST", "/api/v1/payment-callbacks/mock"),
                 ("GET", "/internal/orders/{order_id}/workflow-input"),
                 ("POST", "/internal/orders/{order_id}/states"),
+                ("POST", "/internal/orders/{order_id}/logistics"),
             ],
             [
                 (method, route.path)
