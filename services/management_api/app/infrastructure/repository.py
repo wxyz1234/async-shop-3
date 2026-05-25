@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -311,7 +309,7 @@ class PostgresOrderRepository:
 
 
 async def _apply_migrations(connection: Any) -> None:
-    migration_path = Path(__file__).resolve().parents[3] / "migrations" / "0001_initial.sql"
+    migration_path = Path(__file__).resolve().parents[4] / "migrations" / "0001_initial.sql"
     await connection.execute(migration_path.read_text(encoding="utf-8"))
 
 

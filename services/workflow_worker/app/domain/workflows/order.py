@@ -55,6 +55,8 @@ class OrderWorkflow:
         command: OrderCommand,
         activities: Optional[ActivityGateway] = None,
     ) -> WorkflowResult:
+        if isinstance(command, dict):
+            command = OrderCommand(**command)
         # activities 参数主要为单元测试注入 ScriptedActivityGateway 使用；
         # 生产环境走 TemporalActivityGateway，真正去调度 Temporal Activity。
         activity_gateway = activities or TemporalActivityGateway()

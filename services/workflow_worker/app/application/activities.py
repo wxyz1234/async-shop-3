@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from collections import deque
 from datetime import timedelta
 from typing import Any, Deque, List, Optional, Protocol
@@ -135,7 +133,7 @@ class TemporalActivityGateway:
     async def record_order_state(self, order_id: str, state: OrderState) -> None:
         await workflow.execute_activity(
             record_order_state,
-            args=[order_id, state],
+            args=[order_id, state.value if isinstance(state, OrderState) else state],
             start_to_close_timeout=timedelta(seconds=10),
         )
 
@@ -161,11 +159,13 @@ class TemporalActivityGateway:
         )
 
     async def query_payment_bill(self, bill_id: str) -> PaymentStatus:
-        return await workflow.execute_activity(
+        raw = await workflow.execute_activity(
             query_payment_bill,
             bill_id,
             start_to_close_timeout=timedelta(seconds=30),
+            result_type=str,
         )
+        return PaymentStatus(raw)
 
     async def stock_outbound(self, order_id: str) -> None:
         await workflow.execute_activity(
@@ -186,18 +186,23 @@ class TemporalActivityGateway:
     ) -> LogisticsShipmentResult:
         return await workflow.execute_activity(
             start_logistics,
-            args=[order_id, direction],
+            args=[order_id, direction.value if isinstance(direction, LogisticsDirection) else direction],
             start_to_close_timeout=timedelta(seconds=30),
         )
 
     async def next_logistics_event(
         self, shipment_id: str, direction: LogisticsDirection
     ) -> LogisticsOutcome:
-        return await workflow.execute_activity(
+        raw = await workflow.execute_activity(
             next_logistics_event,
-            args=[shipment_id, direction],
+            args=[shipment_id, direction.value if isinstance(direction, LogisticsDirection) else direction],
             start_to_close_timeout=timedelta(seconds=30),
+            result_type=dict,
         )
+        et = raw["event_type"] if isinstance(raw, dict) else raw.event_type
+        if isinstance(et, list):
+            et = "".join(et)
+        return LogisticsOutcome(event_type=LogisticsEventType(str(et)))
 
     async def rollback_logistics(self, shipment_id: str) -> None:
         await workflow.execute_activity(
@@ -215,7 +220,7 @@ class TemporalActivityGateway:
 
 
 @activity.defn
-async def record_order_state(order_id: str, state: OrderState) -> None:
+async def record_order_state(order_id: str, state: str) -> None:
     await _http_json(
         "POST",
         f"{_settings().services.api_base_url}/internal/orders/{_url_quote(order_id)}/states",
@@ -264,15 +269,15 @@ async def create_payment_bill(order_id: str) -> PaymentBillResult:
 
 
 @activity.defn
-async def query_payment_bill(bill_id: str) -> PaymentStatus:
+async def query_payment_bill(bill_id: str) -> str:
     response = await _http_json(
         "GET",
         f"{_settings().services.payment_base_url}/bills/{_url_quote(bill_id)}",
     )
     status = str(response["status"])
     if status == "REFUNDED":
-        return PaymentStatus.SUCCEEDED
-    return PaymentStatus(status)
+        return PaymentStatus.SUCCEEDED.value
+    return status
 
 
 @activity.defn
@@ -294,7 +299,7 @@ async def stock_inbound(order_id: str) -> None:
 
 
 @activity.defn
-async def start_logistics(order_id: str, direction: LogisticsDirection) -> LogisticsShipmentResult:
+async def start_logistics(order_id: str, direction: str) -> LogisticsShipmentResult:
     workflow_input = await _workflow_input(order_id)
     direction = _logistics_direction(direction)
     response = await _http_json(
@@ -314,7 +319,7 @@ async def start_logistics(order_id: str, direction: LogisticsDirection) -> Logis
 
 @activity.defn
 async def next_logistics_event(
-    shipment_id: str, direction: LogisticsDirection
+    shipment_id: str, direction: str
 ) -> LogisticsOutcome:
     response = await _http_json(
         "GET",

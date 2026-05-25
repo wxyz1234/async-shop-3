@@ -33,6 +33,8 @@ class ReturnRefundWorkflow:
         command: ReturnCommand,
         activities: Optional[ActivityGateway] = None,
     ) -> WorkflowResult:
+        if isinstance(command, dict):
+            command = ReturnCommand(**command)
         activity_gateway = activities or TemporalActivityGateway()
 
         await self._transition(activity_gateway, command.order_id, OrderState.RETURN_REQUESTED)

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import Any
 
 from services.management_api.app.infrastructure.mock_clients import MockServiceClient, NullMockServiceClient

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import Any, Protocol
 
 from async_shop_shared.config import TemporalSettings
