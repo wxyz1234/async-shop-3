@@ -5,6 +5,10 @@ PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 cd "$PROJECT_ROOT"
 
+if [ -d /Applications/Docker.app/Contents/Resources/bin ]; then
+  PATH="/Applications/Docker.app/Contents/Resources/bin:$PATH"
+fi
+
 DOCKER_BIN="${DOCKER_BIN:-}"
 if [ -z "$DOCKER_BIN" ]; then
   if command -v docker >/dev/null 2>&1; then
@@ -17,7 +21,13 @@ if [ -z "$DOCKER_BIN" ]; then
   fi
 fi
 
-"$DOCKER_BIN" compose up -d --build \
+export DOCKER_BUILDKIT="${DOCKER_BUILDKIT:-0}"
+
+APP_SERVICES="management-api workflow-worker inventory-mock payment-mock logistics-mock"
+
+"$DOCKER_BIN" compose build --pull=false $APP_SERVICES
+
+"$DOCKER_BIN" compose up -d --no-build \
   postgres \
   temporal \
   temporal-ui \
