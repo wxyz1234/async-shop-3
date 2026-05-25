@@ -7,21 +7,17 @@ from async_shop_shared.mocks.app_profile import (
     profile_to_dict,
     replace_profile,
 )
-from services.inventory_mock.app.domain.service import InventoryMockService, InventoryPersistence
-from services.inventory_mock.app.infrastructure.repository import PostgresInventoryPersistence
+from services.inventory_mock.app.domain.service import InventoryMockService, InventoryStore
+from services.inventory_mock.app.infrastructure.repository import PostgresInventoryStore
 
 
 _profile = profile_from_settings()
-_persistence: InventoryPersistence | None = None
+_store: InventoryStore | None = None
 
 
 class InventoryMockHttpApi:
-    def __init__(self, service: InventoryMockService | None = None) -> None:
-        self._service = service or InventoryMockService(_profile)
-        self._order_by_lock: dict[str, str] = {}
-        self._cancelled_inventory_locks: list[str] = []
-        self._outbound_orders: list[str] = []
-        self._inbound_orders: list[str] = []
+    def __init__(self, service: InventoryMockService) -> None:
+        self._service = service
 
     async def lock(self, payload: dict[str, Any]) -> dict[str, Any]:
         order_id = _required_text(payload, "order_id")
@@ -30,55 +26,40 @@ class InventoryMockHttpApi:
             return {"success": False, "reason": "sold out"}
 
         for sku in items:
-            if self._service.stock_of(sku).on_hand == 0:
-                self._service.seed(sku, 1000)
+            if (await self._service.stock_of(sku)).on_hand == 0:
+                await self._service.seed(sku, 1000)
         result = await self._service.lock_stock(
             order_id=order_id,
             items=items,
             idempotency_key=f"lock-{order_id}",
         )
-        self._order_by_lock[result.lock_id] = order_id
         return {"success": True, "lock_id": result.lock_id}
 
     async def cancel_lock(self, lock_id: str) -> dict[str, Any]:
         await self._service.cancel_lock(lock_id)
-        _append_once(self._cancelled_inventory_locks, lock_id)
         return {"lock_id": lock_id, "cancelled": True}
 
     async def outbound(self, lock_id: str) -> dict[str, Any]:
         await self._service.outbound(lock_id)
-        order_id = self._order_by_lock.get(lock_id, lock_id.removeprefix("lock-"))
-        _append_once(self._outbound_orders, order_id)
         return {"lock_id": lock_id, "outbound": True}
 
     async def inbound(self, payload: dict[str, Any]) -> dict[str, Any]:
         order_id = _required_text(payload, "order_id")
         items = _items(payload.get("items"))
         await self._service.inbound(order_id=order_id, items=items)
-        _append_once(self._inbound_orders, order_id)
         return {"order_id": order_id, "inbound": True}
 
-    def activity_log(self, order_id: str) -> dict[str, list[str]]:
-        return {
-            "cancelled_inventory_locks": [
-                lock_id
-                for lock_id in self._cancelled_inventory_locks
-                if self._order_by_lock.get(lock_id, lock_id.removeprefix("lock-")) == order_id
-            ],
-            "created_payment_bills": [],
-            "outbound_orders": [value for value in self._outbound_orders if value == order_id],
-            "inbound_orders": [value for value in self._inbound_orders if value == order_id],
-            "started_shipments": [],
-            "rolled_back_shipments": [],
-            "refunded_bills": [],
-        }
+    async def activity_log(self, order_id: str) -> dict[str, list[str]]:
+        return await self._service.activity_log(order_id)
 
 
-_api = InventoryMockHttpApi()
+_api: InventoryMockHttpApi | None = None
 
 
 def _service_for_profile() -> InventoryMockService:
-    return InventoryMockService(_profile, persistence=_persistence)
+    if _store is None:
+        raise RuntimeError("inventory store is not configured")
+    return InventoryMockService(_store, profile=_profile)
 
 
 def describe_service(settings: AppSettings | None = None) -> dict[str, object]:
@@ -93,13 +74,14 @@ def get_profile() -> dict[str, int | float]:
 def put_profile(values: dict[str, int | float]) -> dict[str, int | float]:
     global _profile, _api
     _profile = replace_profile(values)
-    _api = InventoryMockHttpApi(_service_for_profile())
+    if _store is not None:
+        _api = InventoryMockHttpApi(_service_for_profile())
     return get_profile()
 
 
 def create_app():
-    global _api, _persistence
-    _persistence = PostgresInventoryPersistence(AppSettings.from_mapping().postgres)
+    global _api, _store
+    _store = PostgresInventoryStore(AppSettings.from_mapping().postgres)
     _api = InventoryMockHttpApi(_service_for_profile())
 
     try:
@@ -125,23 +107,23 @@ def create_app():
 
     @app.post("/locks")
     async def lock(request: LockRequest) -> dict[str, Any]:
-        return await _api.lock(request.model_dump())
+        return await _require_api().lock(request.model_dump())
 
     @app.post("/locks/{lock_id}/cancel")
     async def cancel_lock(lock_id: str) -> dict[str, Any]:
-        return await _api.cancel_lock(lock_id)
+        return await _require_api().cancel_lock(lock_id)
 
     @app.post("/locks/{lock_id}/outbound")
     async def outbound(lock_id: str) -> dict[str, Any]:
-        return await _api.outbound(lock_id)
+        return await _require_api().outbound(lock_id)
 
     @app.post("/inbound")
     async def inbound(request: InboundRequest) -> dict[str, Any]:
-        return await _api.inbound(request.model_dump())
+        return await _require_api().inbound(request.model_dump())
 
     @app.get("/__test/orders/{order_id}/activity-log")
     async def activity_log(order_id: str) -> dict[str, list[str]]:
-        return _api.activity_log(order_id)
+        return await _require_api().activity_log(order_id)
 
     @app.get("/__mock/profile")
     async def read_profile() -> dict[str, int | float]:
@@ -181,6 +163,7 @@ def _items(raw_items: Any) -> dict[str, int]:
     return {str(sku): int(quantity) for sku, quantity in raw_items.items()}
 
 
-def _append_once(values: list[str], value: str) -> None:
-    if value not in values:
-        values.append(value)
+def _require_api() -> InventoryMockHttpApi:
+    if _api is None:
+        raise RuntimeError("inventory API is not configured")
+    return _api

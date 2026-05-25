@@ -9,24 +9,19 @@ from async_shop_shared.mocks.app_profile import (
 )
 from services.payment_mock.app.domain.service import (
     PaymentMockService,
-    PaymentPersistence,
+    PaymentStore,
     PaymentStatus,
 )
-from services.payment_mock.app.infrastructure.repository import PostgresPaymentPersistence
+from services.payment_mock.app.infrastructure.repository import PostgresPaymentStore
 
 
 _profile = profile_from_settings()
-_persistence: PaymentPersistence | None = None
+_store: PaymentStore | None = None
 
 
 class PaymentMockHttpApi:
-    def __init__(self, service: PaymentMockService | None = None) -> None:
-        self._service = service or PaymentMockService(_profile)
-        self._order_bill_ids: dict[str, str] = {}
-        self._bill_scenarios: dict[str, str] = {}
-        self._bill_query_counts: dict[str, int] = {}
-        self._created_payment_bills: list[str] = []
-        self._refunded_bills: list[str] = []
+    def __init__(self, service: PaymentMockService) -> None:
+        self._service = service
 
     async def create_bill(self, payload: dict[str, Any]) -> dict[str, str]:
         order_id = _required_text(payload, "order_id")
@@ -36,10 +31,8 @@ class PaymentMockHttpApi:
             order_id=order_id,
             amount_cents=amount_cent,
             idempotency_key=f"bill-{order_id}",
+            scenario=scenario,
         )
-        self._order_bill_ids[order_id] = bill.bill_id
-        self._bill_scenarios[bill.bill_id] = scenario
-        _append_once(self._created_payment_bills, order_id)
 
         if scenario == "payment_failure" and bill.status == PaymentStatus.PENDING:
             bill = await self._service.mark_failed(bill.bill_id)
@@ -48,50 +41,30 @@ class PaymentMockHttpApi:
         return {"bill_id": bill.bill_id, "status": bill.status.value}
 
     async def query_bill(self, bill_id: str) -> dict[str, str]:
-        scenario = self._bill_scenarios.get(bill_id, "normal")
         bill = await self._service.query_bill(bill_id)
-        if scenario == "callback_loss" and bill.status == PaymentStatus.PENDING:
-            count = self._bill_query_counts.get(bill_id, 0)
-            self._bill_query_counts[bill_id] = count + 1
-            if count == 0:
-                await self._service.mark_paid(bill_id)
-                return {"bill_id": bill_id, "status": PaymentStatus.PENDING.value}
-            bill = await self._service.query_bill(bill_id)
         return {"bill_id": bill.bill_id, "status": bill.status.value}
 
     async def bill_for_order(self, order_id: str) -> dict[str, str] | None:
-        bill_id = self._order_bill_ids.get(order_id)
-        if bill_id is None:
+        bill = await self._service.bill_for_order(order_id)
+        if bill is None:
             return None
-        return await self.query_bill(bill_id)
+        return {"bill_id": bill.bill_id, "status": bill.status.value}
 
     async def refund_bill(self, bill_id: str) -> dict[str, str]:
         result = await self._service.refund_bill(bill_id, idempotency_key=f"refund-{bill_id}")
-        _append_once(self._refunded_bills, bill_id)
         return {"refund_id": result.refund_id, "bill_id": bill_id, "status": result.status.value}
 
-    def activity_log(self, order_id: str) -> dict[str, list[str]]:
-        bill_id = self._order_bill_ids.get(order_id)
-        return {
-            "cancelled_inventory_locks": [],
-            "created_payment_bills": [
-                value for value in self._created_payment_bills if value == order_id
-            ],
-            "outbound_orders": [],
-            "inbound_orders": [],
-            "started_shipments": [],
-            "rolled_back_shipments": [],
-            "refunded_bills": [
-                value for value in self._refunded_bills if bill_id is not None and value == bill_id
-            ],
-        }
+    async def activity_log(self, order_id: str) -> dict[str, list[str]]:
+        return await self._service.activity_log(order_id)
 
 
-_api = PaymentMockHttpApi()
+_api: PaymentMockHttpApi | None = None
 
 
 def _service_for_profile() -> PaymentMockService:
-    return PaymentMockService(_profile, persistence=_persistence)
+    if _store is None:
+        raise RuntimeError("payment store is not configured")
+    return PaymentMockService(_store, profile=_profile)
 
 
 def describe_service(settings: AppSettings | None = None) -> dict[str, object]:
@@ -109,13 +82,14 @@ def get_profile() -> dict[str, int | float]:
 def put_profile(values: dict[str, int | float]) -> dict[str, int | float]:
     global _profile, _api
     _profile = replace_profile(values)
-    _api = PaymentMockHttpApi(_service_for_profile())
+    if _store is not None:
+        _api = PaymentMockHttpApi(_service_for_profile())
     return get_profile()
 
 
 def create_app():
-    global _api, _persistence
-    _persistence = PostgresPaymentPersistence(AppSettings.from_mapping().postgres)
+    global _api, _store
+    _store = PostgresPaymentStore(AppSettings.from_mapping().postgres)
     _api = PaymentMockHttpApi(_service_for_profile())
 
     try:
@@ -137,26 +111,26 @@ def create_app():
 
     @app.post("/bills")
     async def create_bill(request: BillRequest) -> dict[str, str]:
-        return await _api.create_bill(request.model_dump())
+        return await _require_api().create_bill(request.model_dump())
 
     @app.get("/bills/{bill_id}")
     async def query_bill(bill_id: str) -> dict[str, str]:
-        return await _api.query_bill(bill_id)
+        return await _require_api().query_bill(bill_id)
 
     @app.get("/orders/{order_id}/bill")
     async def bill_for_order(order_id: str) -> dict[str, str]:
-        bill = await _api.bill_for_order(order_id)
+        bill = await _require_api().bill_for_order(order_id)
         if bill is None:
             raise HTTPException(status_code=404, detail=f"bill not found for order: {order_id}")
         return bill
 
     @app.post("/bills/{bill_id}/refunds")
     async def refund_bill(bill_id: str) -> dict[str, str]:
-        return await _api.refund_bill(bill_id)
+        return await _require_api().refund_bill(bill_id)
 
     @app.get("/__test/orders/{order_id}/activity-log")
     async def activity_log(order_id: str) -> dict[str, list[str]]:
-        return _api.activity_log(order_id)
+        return await _require_api().activity_log(order_id)
 
     @app.get("/__mock/profile")
     async def read_profile() -> dict[str, int | float]:
@@ -190,6 +164,7 @@ def _required_text(payload: dict[str, Any], key: str) -> str:
     return value
 
 
-def _append_once(values: list[str], value: str) -> None:
-    if value not in values:
-        values.append(value)
+def _require_api() -> PaymentMockHttpApi:
+    if _api is None:
+        raise RuntimeError("payment API is not configured")
+    return _api

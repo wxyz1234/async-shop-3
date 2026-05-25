@@ -9,24 +9,20 @@ from async_shop_shared.mocks.app_profile import (
 )
 from services.logistics_mock.app.domain.service import (
     LogisticsDirection,
+    LogisticsEventType,
     LogisticsMockService,
-    LogisticsPersistence,
+    LogisticsStore,
 )
-from services.logistics_mock.app.infrastructure.repository import PostgresLogisticsPersistence
+from services.logistics_mock.app.infrastructure.repository import PostgresLogisticsStore
 
 
 _profile = profile_from_settings()
-_persistence: LogisticsPersistence | None = None
+_store: LogisticsStore | None = None
 
 
 class LogisticsMockHttpApi:
-    def __init__(self, service: LogisticsMockService | None = None) -> None:
-        self._service = service or LogisticsMockService(_profile)
-        self._shipment_order_ids: dict[str, str] = {}
-        self._shipment_directions: dict[str, str] = {}
-        self._shipment_scenarios: dict[str, str] = {}
-        self._started_shipments: dict[str, list[str]] = {}
-        self._rolled_back_shipments: list[str] = []
+    def __init__(self, service: LogisticsMockService) -> None:
+        self._service = service
 
     async def create_shipment(self, payload: dict[str, Any]) -> dict[str, str]:
         order_id = _required_text(payload, "order_id")
@@ -37,48 +33,33 @@ class LogisticsMockHttpApi:
             order_id,
             direction,
             idempotency_key=shipment_id,
+            scenario=scenario,
         )
-        self._shipment_order_ids[shipment.shipment_id] = order_id
-        self._shipment_directions[shipment.shipment_id] = direction.value
-        self._shipment_scenarios[shipment.shipment_id] = scenario
-        _append_once(self._started_shipments.setdefault(order_id, []), direction.value)
         return {"shipment_id": shipment.shipment_id, "direction": direction.value}
 
     async def next_event(self, shipment_id: str) -> dict[str, str]:
-        direction = self._shipment_directions.get(shipment_id, LogisticsDirection.OUTBOUND.value)
-        scenario = self._shipment_scenarios.get(shipment_id, "normal")
-        if direction == LogisticsDirection.RETURN.value:
+        event = await self._service.next_event(shipment_id)
+        if event.event_type == LogisticsEventType.WAREHOUSE_RECEIVED:
             return {"shipment_id": shipment_id, "event_type": "RETURN_DELIVERED"}
-        if scenario == "shipping_cancel":
+        if event.event_type == LogisticsEventType.ROLLED_BACK:
             return {"shipment_id": shipment_id, "event_type": "USER_CANCELLED"}
         return {"shipment_id": shipment_id, "event_type": "DELIVERED"}
 
     async def rollback(self, shipment_id: str) -> dict[str, str]:
         await self._service.rollback(shipment_id)
-        _append_once(self._rolled_back_shipments, shipment_id)
         return {"shipment_id": shipment_id, "rolled_back": "true"}
 
-    def activity_log(self, order_id: str) -> dict[str, list[str]]:
-        return {
-            "cancelled_inventory_locks": [],
-            "created_payment_bills": [],
-            "outbound_orders": [],
-            "inbound_orders": [],
-            "started_shipments": list(self._started_shipments.get(order_id, [])),
-            "rolled_back_shipments": [
-                shipment_id
-                for shipment_id in self._rolled_back_shipments
-                if self._shipment_order_ids.get(shipment_id) == order_id
-            ],
-            "refunded_bills": [],
-        }
+    async def activity_log(self, order_id: str) -> dict[str, list[str]]:
+        return await self._service.activity_log(order_id)
 
 
-_api = LogisticsMockHttpApi()
+_api: LogisticsMockHttpApi | None = None
 
 
 def _service_for_profile() -> LogisticsMockService:
-    return LogisticsMockService(_profile, persistence=_persistence)
+    if _store is None:
+        raise RuntimeError("logistics store is not configured")
+    return LogisticsMockService(_store, profile=_profile)
 
 
 def describe_service(settings: AppSettings | None = None) -> dict[str, object]:
@@ -93,13 +74,14 @@ def get_profile() -> dict[str, int | float]:
 def put_profile(values: dict[str, int | float]) -> dict[str, int | float]:
     global _profile, _api
     _profile = replace_profile(values)
-    _api = LogisticsMockHttpApi(_service_for_profile())
+    if _store is not None:
+        _api = LogisticsMockHttpApi(_service_for_profile())
     return get_profile()
 
 
 def create_app():
-    global _api, _persistence
-    _persistence = PostgresLogisticsPersistence(AppSettings.from_mapping().postgres)
+    global _api, _store
+    _store = PostgresLogisticsStore(AppSettings.from_mapping().postgres)
     _api = LogisticsMockHttpApi(_service_for_profile())
 
     try:
@@ -121,19 +103,19 @@ def create_app():
 
     @app.post("/shipments")
     async def create_shipment(request: ShipmentRequest) -> dict[str, str]:
-        return await _api.create_shipment(request.model_dump())
+        return await _require_api().create_shipment(request.model_dump())
 
     @app.get("/shipments/{shipment_id}/next-event")
     async def next_event(shipment_id: str) -> dict[str, str]:
-        return await _api.next_event(shipment_id)
+        return await _require_api().next_event(shipment_id)
 
     @app.post("/shipments/{shipment_id}/rollback")
     async def rollback(shipment_id: str) -> dict[str, str]:
-        return await _api.rollback(shipment_id)
+        return await _require_api().rollback(shipment_id)
 
     @app.get("/__test/orders/{order_id}/activity-log")
     async def activity_log(order_id: str) -> dict[str, list[str]]:
-        return _api.activity_log(order_id)
+        return await _require_api().activity_log(order_id)
 
     @app.get("/__mock/profile")
     async def read_profile() -> dict[str, int | float]:
@@ -171,6 +153,7 @@ def _direction(value: str) -> LogisticsDirection:
     return LogisticsDirection(value)
 
 
-def _append_once(values: list[str], value: str) -> None:
-    if value not in values:
-        values.append(value)
+def _require_api() -> LogisticsMockHttpApi:
+    if _api is None:
+        raise RuntimeError("logistics API is not configured")
+    return _api

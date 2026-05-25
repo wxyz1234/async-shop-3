@@ -1,4 +1,3 @@
-
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Protocol
@@ -44,47 +43,52 @@ class LogisticsEvent:
     message: str = ""
 
 
-class LogisticsPersistence(Protocol):
-    async def record_shipment(self, shipment: Shipment) -> None:
+class LogisticsStore(Protocol):
+    async def create_shipment(
+        self,
+        order_id: str,
+        direction: LogisticsDirection,
+        shipment_id: str,
+        scenario: str,
+    ) -> Shipment:
         ...
 
-    async def record_shipment_event(self, event: LogisticsEvent) -> None:
+    async def get_shipment(self, shipment_id: str) -> Shipment | None:
+        ...
+
+    async def shipment_scenario(self, shipment_id: str) -> str:
+        ...
+
+    async def record_event(self, event: LogisticsEvent) -> None:
+        ...
+
+    async def events_for(self, shipment_id: str) -> list[LogisticsEvent]:
+        ...
+
+    async def activity_log(self, order_id: str) -> dict[str, list[str]]:
         ...
 
 
 class LogisticsMockService:
-    def __init__(
-        self,
-        profile: MockProfile | None = None,
-        persistence: LogisticsPersistence | None = None,
-    ) -> None:
+    def __init__(self, store: LogisticsStore, profile: MockProfile | None = None) -> None:
         self.profile = profile or MockProfile()
-        self._persistence = persistence
-        self._shipments: dict[str, Shipment] = {}
-        self._events: dict[str, list[LogisticsEvent]] = {}
+        self._store = store
 
     async def create_shipment(
         self,
         order_id: str,
         direction: LogisticsDirection,
         idempotency_key: str | None = None,
+        scenario: str = "normal",
     ) -> Shipment:
         await self.profile.apply()
         shipment_id = idempotency_key or f"ship-{order_id}-{direction.value.lower()}"
-        shipment = self._shipments.get(shipment_id)
-        if shipment is None:
-            shipment = Shipment(shipment_id=shipment_id, order_id=order_id, direction=direction)
-            self._shipments[shipment_id] = shipment
-            event = LogisticsEvent(shipment_id, LogisticsEventType.CREATED, "shipment created")
-            self._events[shipment_id] = [event]
-            await self._record_shipment(shipment)
-            await self._record_event(event)
-        return shipment
+        return await self._store.create_shipment(order_id, direction, shipment_id, scenario)
 
     async def receive_goods(self, shipment_id: str) -> LogisticsEvent:
         await self.profile.apply()
-        self._require_shipment(shipment_id)
-        return await self._append_and_record_event(
+        await self._require_shipment(shipment_id)
+        return await self._record_event(
             shipment_id,
             LogisticsEventType.RECEIVED,
             "goods received",
@@ -92,23 +96,17 @@ class LogisticsMockService:
 
     async def update_route(self, shipment_id: str, location: str) -> LogisticsEvent:
         await self.profile.apply()
-        shipment = self._require_shipment(shipment_id)
+        await self._require_shipment(shipment_id)
         if not location:
             raise ValueError("location must not be empty")
-        shipment.route.append(location)
-        await self._record_shipment(shipment)
-        return await self._append_and_record_event(
-            shipment_id,
-            LogisticsEventType.ROUTE_UPDATED,
-            location,
-        )
+        return await self._record_event(shipment_id, LogisticsEventType.ROUTE_UPDATED, location)
 
     async def deliver(self, shipment_id: str) -> LogisticsEvent:
         await self.profile.apply()
-        shipment = self._require_shipment(shipment_id)
+        shipment = await self._require_shipment(shipment_id)
         if shipment.direction != LogisticsDirection.OUTBOUND:
             raise LogisticsError("only outbound shipments are delivered to users")
-        return await self._append_and_record_event(
+        return await self._record_event(
             shipment_id,
             LogisticsEventType.USER_RECEIVED,
             "user received",
@@ -116,10 +114,10 @@ class LogisticsMockService:
 
     async def return_to_warehouse(self, shipment_id: str) -> LogisticsEvent:
         await self.profile.apply()
-        shipment = self._require_shipment(shipment_id)
+        shipment = await self._require_shipment(shipment_id)
         if shipment.direction == LogisticsDirection.OUTBOUND:
             raise LogisticsError("outbound shipment must not return directly to warehouse")
-        return await self._append_and_record_event(
+        return await self._record_event(
             shipment_id,
             LogisticsEventType.WAREHOUSE_RECEIVED,
             "warehouse received",
@@ -127,60 +125,42 @@ class LogisticsMockService:
 
     async def rollback(self, shipment_id: str) -> LogisticsEvent:
         await self.profile.apply()
-        self._require_shipment(shipment_id)
-        return await self._append_and_record_event(
+        await self._require_shipment(shipment_id)
+        return await self._record_event(
             shipment_id,
             LogisticsEventType.ROLLED_BACK,
             "shipment rolled back",
         )
 
-    def events_for(self, shipment_id: str) -> list[LogisticsEvent]:
-        self._require_shipment(shipment_id)
-        return [
-            event
-            for event in self._events.get(shipment_id, [])
-            if event.event_type != LogisticsEventType.CREATED
-        ]
+    async def next_event(self, shipment_id: str) -> LogisticsEvent:
+        await self.profile.apply()
+        shipment = await self._require_shipment(shipment_id)
+        scenario = await self._store.shipment_scenario(shipment_id)
+        if shipment.direction == LogisticsDirection.RETURN:
+            return LogisticsEvent(shipment_id, LogisticsEventType.WAREHOUSE_RECEIVED)
+        if scenario == "shipping_cancel":
+            return LogisticsEvent(shipment_id, LogisticsEventType.ROLLED_BACK)
+        return LogisticsEvent(shipment_id, LogisticsEventType.USER_RECEIVED)
 
-    def _append_event(
+    async def events_for(self, shipment_id: str) -> list[LogisticsEvent]:
+        await self._require_shipment(shipment_id)
+        return await self._store.events_for(shipment_id)
+
+    async def activity_log(self, order_id: str) -> dict[str, list[str]]:
+        return await self._store.activity_log(order_id)
+
+    async def _record_event(
         self,
         shipment_id: str,
         event_type: LogisticsEventType,
         message: str,
     ) -> LogisticsEvent:
         event = LogisticsEvent(shipment_id=shipment_id, event_type=event_type, message=message)
-        self._events.setdefault(shipment_id, []).append(event)
+        await self._store.record_event(event)
         return event
 
-    async def _append_and_record_event(
-        self,
-        shipment_id: str,
-        event_type: LogisticsEventType,
-        message: str,
-    ) -> LogisticsEvent:
-        event = self._append_event(shipment_id, event_type, message)
-        await self._record_event(event)
-        return event
-
-    def _require_shipment(self, shipment_id: str) -> Shipment:
-        try:
-            return self._shipments[shipment_id]
-        except KeyError as exc:
-            raise ShipmentNotFound(shipment_id) from exc
-
-    async def _record_shipment(self, shipment: Shipment) -> None:
-        if self._persistence is None:
-            return
-        await self._persistence.record_shipment(
-            Shipment(
-                shipment_id=shipment.shipment_id,
-                order_id=shipment.order_id,
-                direction=shipment.direction,
-                route=list(shipment.route),
-            )
-        )
-
-    async def _record_event(self, event: LogisticsEvent) -> None:
-        if self._persistence is None:
-            return
-        await self._persistence.record_shipment_event(event)
+    async def _require_shipment(self, shipment_id: str) -> Shipment:
+        shipment = await self._store.get_shipment(shipment_id)
+        if shipment is None:
+            raise ShipmentNotFound(shipment_id)
+        return shipment

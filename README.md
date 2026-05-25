@@ -2,6 +2,10 @@
 
 异步架构购物付费平台，使用 Python 3.14、uv、FastAPI/OpenAPI、Temporal、PostgreSQL 18 和 Docker。
 
+codex太坑爹了，能省则省。
+目前没有商人商品的id匹配检查。
+目前数据库之间只能靠workflow_id连接，没有直接的id连接（比如order和哪个payment没法直接查）。
+
 当前实现聚焦 Temporal 订单工作流：
 
 - `OrderWorkflow`：下单、库存锁定、支付确认、出库、正向物流、运输中取消补偿。

@@ -94,15 +94,31 @@ BEGIN
     END IF;
 END $$;
 
+CREATE TABLE IF NOT EXISTS inventory_mock.inventory_movements (
+    movement_id BIGSERIAL PRIMARY KEY,
+    order_id TEXT NOT NULL,
+    product_id TEXT NOT NULL,
+    quantity INTEGER NOT NULL,
+    movement_type TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS payment_mock.payment_bills (
     bill_id TEXT PRIMARY KEY,
     order_id TEXT NOT NULL,
     amount_cent BIGINT NOT NULL,
     currency TEXT NOT NULL DEFAULT 'CNY',
     state TEXT NOT NULL,
+    scenario TEXT NOT NULL DEFAULT 'normal',
+    query_count INTEGER NOT NULL DEFAULT 0,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+ALTER TABLE payment_mock.payment_bills
+    ADD COLUMN IF NOT EXISTS scenario TEXT NOT NULL DEFAULT 'normal';
+ALTER TABLE payment_mock.payment_bills
+    ADD COLUMN IF NOT EXISTS query_count INTEGER NOT NULL DEFAULT 0;
 
 CREATE TABLE IF NOT EXISTS payment_mock.payment_refunds (
     refund_id TEXT PRIMARY KEY,
@@ -124,9 +140,13 @@ CREATE TABLE IF NOT EXISTS logistics_mock.shipments (
     order_id TEXT NOT NULL,
     direction TEXT NOT NULL,
     state TEXT NOT NULL,
+    scenario TEXT NOT NULL DEFAULT 'normal',
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+ALTER TABLE logistics_mock.shipments
+    ADD COLUMN IF NOT EXISTS scenario TEXT NOT NULL DEFAULT 'normal';
 
 CREATE TABLE IF NOT EXISTS logistics_mock.shipment_events (
     event_id BIGSERIAL PRIMARY KEY,

@@ -17,12 +17,17 @@ from async_shop_shared.mocks.profile import (
     MockProfile,
     MockTimeoutError,
 )
+from tests.stage4.test_mock_postgres_persistence import (
+    FakeInventoryStore,
+    FakeLogisticsStore,
+    FakePaymentStore,
+)
 
 
 class InventoryMockServiceTests(unittest.IsolatedAsyncioTestCase):
     async def test_inventory_lock_cancel_outbound_and_inbound_move_stock(self):
-        service = InventoryMockService()
-        service.seed("sku-1", 10)
+        service = InventoryMockService(FakeInventoryStore())
+        await service.seed("sku-1", 10)
 
         lock = await service.lock_stock(
             order_id="order-1",
@@ -31,14 +36,14 @@ class InventoryMockServiceTests(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertEqual("lock-order-1", lock.lock_id)
-        self.assertEqual(7, service.stock_of("sku-1").available)
-        self.assertEqual(3, service.stock_of("sku-1").locked)
+        self.assertEqual(7, (await service.stock_of("sku-1")).available)
+        self.assertEqual(3, (await service.stock_of("sku-1")).locked)
 
         cancelled = await service.cancel_lock("lock-order-1")
 
         self.assertTrue(cancelled.cancelled)
-        self.assertEqual(10, service.stock_of("sku-1").available)
-        self.assertEqual(0, service.stock_of("sku-1").locked)
+        self.assertEqual(10, (await service.stock_of("sku-1")).available)
+        self.assertEqual(0, (await service.stock_of("sku-1")).locked)
 
         relock = await service.lock_stock(
             order_id="order-1",
@@ -48,19 +53,19 @@ class InventoryMockServiceTests(unittest.IsolatedAsyncioTestCase):
         outbound = await service.outbound(relock.lock_id)
 
         self.assertTrue(outbound.outbound)
-        self.assertEqual(6, service.stock_of("sku-1").on_hand)
-        self.assertEqual(6, service.stock_of("sku-1").available)
-        self.assertEqual(0, service.stock_of("sku-1").locked)
+        self.assertEqual(6, (await service.stock_of("sku-1")).on_hand)
+        self.assertEqual(6, (await service.stock_of("sku-1")).available)
+        self.assertEqual(0, (await service.stock_of("sku-1")).locked)
 
         inbound = await service.inbound(order_id="order-1", items={"sku-1": 2})
 
         self.assertTrue(inbound.inbound)
-        self.assertEqual(8, service.stock_of("sku-1").on_hand)
-        self.assertEqual(8, service.stock_of("sku-1").available)
+        self.assertEqual(8, (await service.stock_of("sku-1")).on_hand)
+        self.assertEqual(8, (await service.stock_of("sku-1")).available)
 
     async def test_inventory_lock_rejects_insufficient_available_stock(self):
-        service = InventoryMockService()
-        service.seed("sku-1", 1)
+        service = InventoryMockService(FakeInventoryStore())
+        await service.seed("sku-1", 1)
 
         with self.assertRaises(InsufficientStock):
             await service.lock_stock(
@@ -72,7 +77,7 @@ class InventoryMockServiceTests(unittest.IsolatedAsyncioTestCase):
 
 class PaymentMockServiceTests(unittest.IsolatedAsyncioTestCase):
     async def test_payment_bill_can_be_created_queried_cancelled_and_refunded(self):
-        service = PaymentMockService()
+        service = PaymentMockService(FakePaymentStore())
 
         bill = await service.create_bill(
             order_id="order-1",
@@ -100,6 +105,7 @@ class PaymentMockServiceTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_payment_callback_plan_models_drop_duplicates_and_delay(self):
         service = PaymentMockService(
+            FakePaymentStore(),
             profile=MockProfile(
                 average_delay_ms=50,
                 random_delay_ms=0,
@@ -121,6 +127,7 @@ class PaymentMockServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(PaymentStatus.SUCCEEDED, plan.status)
 
         dropping = PaymentMockService(
+            FakePaymentStore(),
             profile=MockProfile(
                 payment_callback_drop_rate=1.0,
                 payment_callback_duplicate_rate=1.0,
@@ -140,7 +147,7 @@ class PaymentMockServiceTests(unittest.IsolatedAsyncioTestCase):
 
 class LogisticsMockServiceTests(unittest.IsolatedAsyncioTestCase):
     async def test_logistics_records_outbound_rollback_and_return_events(self):
-        service = LogisticsMockService()
+        service = LogisticsMockService(FakeLogisticsStore())
 
         outbound = await service.create_shipment("order-1", LogisticsDirection.OUTBOUND)
         await service.receive_goods(outbound.shipment_id)
@@ -168,7 +175,7 @@ class LogisticsMockServiceTests(unittest.IsolatedAsyncioTestCase):
                 LogisticsEventType.ROUTE_UPDATED,
                 LogisticsEventType.USER_RECEIVED,
             ],
-            [event.event_type for event in service.events_for(outbound.shipment_id)],
+            [event.event_type for event in await service.events_for(outbound.shipment_id)],
         )
 
 

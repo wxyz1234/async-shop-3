@@ -14,6 +14,7 @@ RUN apt-get update \
 COPY pyproject.toml uv.lock README.md ./
 COPY services ./services
 COPY async_shop_shared ./async_shop_shared
+COPY migrations ./migrations
 RUN uv sync --frozen --no-dev
 
 EXPOSE 8003
