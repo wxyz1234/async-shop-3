@@ -1,14 +1,17 @@
 # End-to-End Testing
 
-阶段六的最小端到端测试使用 `unittest` 执行，暂不依赖真实 Docker、Temporal 或阶段 3-5 尚未合入的服务实现。
+当前端到端测试分为两层：默认可执行的内存工作流/API 健康检查测试，以及需要本地 Docker 服务的真实服务测试。
 
 ## 当前覆盖
 
 - `features/order-workflows.feature` 中的典型订单流程已经映射到 `tests/e2e/test_order_workflows.py`。
-- 测试通过当前已有的 `OrderWorkflow`、`ReturnRefundWorkflow` 和 `ScriptedActivityGateway` 执行。
+- 默认测试通过 `services.workflow_worker.app.domain.workflows` 中的 `OrderWorkflow`、
+  `ReturnRefundWorkflow` 和 `ScriptedActivityGateway` 执行，不依赖 Docker 或 Temporal 进程。
 - 覆盖正常下单完成、支付失败释放库存锁、库存锁定失败不创建支付账单、运输中取消回滚并退款、已完成订单退货退款。
 - 额外覆盖支付回调丢失时，通过账单查询兜底完成支付确认。
 - `tests/e2e/test_management_api.py` 覆盖管理 API `/health` 的最小集成契约。
+- `tests/e2e/test_order_workflows_real_services.py` 覆盖真实服务链路；默认跳过，只有设置
+  `ASYNC_SHOP_REAL_E2E=1` 且本地服务可访问时才运行。
 
 ## 服务化测试约束
 
@@ -27,22 +30,23 @@
 
 ## 运行命令
 
-完整测试发现命令：
+完整 pytest 命令：
 
 ```bash
-/Users/renziyu/.local/bin/uv run --no-sync python -m unittest discover -s tests
+/Users/renziyu/.local/bin/uv run pytest
 ```
 
 只运行端到端测试：
 
 ```bash
-/Users/renziyu/.local/bin/uv run --no-sync python -m unittest discover -s tests/e2e
+/Users/renziyu/.local/bin/uv run pytest tests/e2e
 ```
 
-本地端到端脚本会打印 Docker Compose 级别的建议命令，并运行当前可执行的 e2e unittest：
+运行真实服务 e2e 前先启动 Compose 服务：
 
 ```bash
-scripts/run-e2e-local.sh
+docker compose up -d --build postgres temporal temporal-ui management-api workflow-worker inventory-mock payment-mock logistics-mock
+ASYNC_SHOP_REAL_E2E=1 /Users/renziyu/.local/bin/uv run pytest tests/e2e/test_order_workflows_real_services.py
 ```
 
-脚本中的 Docker Compose 命令是阶段六最小版本的本地运行说明；不要求当前环境真实 Docker 可用。
+真实服务测试默认访问 `http://localhost:8000`；可以用 `ASYNC_SHOP_E2E_BASE_URL` 覆盖管理 API 地址。

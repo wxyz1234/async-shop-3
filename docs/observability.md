@@ -1,7 +1,7 @@
 # 可观测性说明
 
-阶段七最小版本提供结构化日志事件构造、健康检查 payload 构造和基础指标快照对象。实现位于
-`async_shop/observability`，仅使用 Python 标准库。
+当前版本提供结构化日志事件构造、健康检查 payload 构造和基础指标快照对象。实现位于
+`async_shop_shared/observability`，仅使用 Python 标准库。
 
 ## 结构化日志
 
@@ -66,8 +66,9 @@ payload = build_health_payload(
 - 未提供依赖检查时，最小健康状态为 `ok`。
 - `checks` 中的布尔值会转换为面向接口的 `ok` 或 `failed`。
 
-当前管理 API 的 `/health` 仍是骨架接口；后续接入 Postgres、Temporal 和 Worker 真实探测时，应保持上述
-payload 字段稳定，方便监控和测试复用。
+当前管理 API 的 `/health` 返回 `{"status": "ok", "env": ...}`，Workflow Worker 的
+`/health/worker` 返回 `{"status": "ok", "task_queue": ...}`。`build_health_payload` 是共享构造器；
+后续接入 Postgres、Temporal 和 Worker 真实探测时，应保持上述 payload 字段稳定，方便监控和测试复用。
 
 ## 基础指标
 

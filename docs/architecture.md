@@ -27,7 +27,7 @@ Worker 执行 Activity，并与 PostgreSQL、库存 Mock、支付 Mock、物流 
 继续拆分模块，但跨服务共享能力只能放入 `async_shop_shared/`。
 
 `async_shop_shared/` 只承载共享契约和基础能力，例如配置对象、订单状态枚举、数据库 schema、
-通用 repository 基类、可观测性 helper。具体 HTTP 路由、mock 业务规则、工作流注册和服务启动逻辑
+订单状态持久化辅助、可观测性 helper。具体 HTTP 路由、mock 业务规则、工作流注册和服务启动逻辑
 归属各自服务，不再放在 `async_shop.apps.*`。
 
 Docker Compose 使用领域化服务名：`management-api`、`workflow-worker`、`inventory-mock`、
@@ -89,7 +89,8 @@ flowchart TD
 
 - `OrderWorkflow.payment_callback_received(status)`：不可靠支付回调入口。
 - `OrderWorkflow.cancel_requested()`：订单运输中用户取消入口。
-- `OrderWorkflow.logistics_event_received(event_type)`：API 或 Mock 传入的物流事件。
+- `OrderWorkflow.logistics_event_received(event_type)`：物流事件 Signal 入口；当前 HTTP Activity 链路主要通过
+  `logistics-mock` 的 `next-event` 接口主动拉取物流事件。
 - `ReturnRefundWorkflow.logistics_event_received(event_type)`：逆向物流事件。
 - `current_order_state()`：查询两个工作流的最新订单状态。
 

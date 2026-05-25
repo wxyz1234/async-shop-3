@@ -1,6 +1,6 @@
 # 运维手册
 
-本文档描述阶段七最小可运行版本的本地启动、故障注入、Temporal 调试和失败订单重放思路。
+本文档描述当前服务化版本的本地启动、故障注入、Temporal 调试和失败订单重放思路。
 
 ## 本地启动
 
@@ -22,7 +22,7 @@
    curl http://localhost:8000/health
    ```
 
-   当前最小版本的管理 API 已暴露 `/health`。阶段七新增的健康检查 payload 构造逻辑位于
+   当前管理 API 已暴露 `/health`。共享健康检查 payload 构造逻辑位于
    `async_shop_shared.observability.build_health_payload`，后续接入真实依赖探测时应复用该结构。
 
 4. 打开 Temporal UI：
@@ -31,10 +31,16 @@
    - Namespace：`default`
    - 任务队列：`orders`
 
-5. 在没有完整 API 下单入口时，可以先运行工作流测试跑通一笔脚本化订单：
+5. 运行默认端到端测试。默认测试使用内存 Activity Gateway，不要求 Docker 或 Temporal 已启动：
 
    ```bash
-   uv run --no-sync python -m unittest tests.workflows.test_order_workflow
+   /Users/renziyu/.local/bin/uv run pytest tests/e2e
+   ```
+
+6. 真实服务启动后，可以开启 Docker/Temporal 级别 e2e：
+
+   ```bash
+   ASYNC_SHOP_REAL_E2E=1 /Users/renziyu/.local/bin/uv run pytest tests/e2e/test_order_workflows_real_services.py
    ```
 
 ## 故障注入
@@ -51,7 +57,7 @@ Mock 服务通过环境变量和后续 `/__mock/profile` 接口表达故障模�
 
 本地验证支付回调丢失兜底时，可以将 `payment-mock` 的
 `PAYMENT_CALLBACK_DROP_RATE` 调高到 `1.0`，重启服务后观察工作流是否通过账单查询继续推进。
-如果只需要验证补偿路径，优先使用 `tests.workflows.test_order_workflow` 中的脚本化 Activity Gateway，
+如果只需要验证补偿路径，优先使用 `tests/workflows/test_order_workflow.py` 中的脚本化 Activity Gateway，
 这样不会依赖外部容器状态。
 
 ## Temporal 调试

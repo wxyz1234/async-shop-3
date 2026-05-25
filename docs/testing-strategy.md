@@ -12,6 +12,21 @@
 
 ## 当前可执行测试
 
-`tests/workflows/test_order_workflow.py` 使用脚本化 Activity Gateway 覆盖以上场景。
-这些测试兼容 pytest；在 uv 或 pytest 尚未安装的初始环境中，也可以使用 Python 标准库
-`unittest` 运行。
+`tests/workflows/test_order_workflow.py` 使用 `services.workflow_worker.app.application.activities.ScriptedActivityGateway`
+覆盖以上场景。`tests/e2e/test_order_workflows.py` 在 e2e 层复用同一套脚本化执行器。
+
+集成测试覆盖：
+
+- `tests/stage3`：管理 API 应用服务、路由契约、内存/数据库 repository 和 Temporal client 适配。
+- `tests/stage4`：三个 Mock 的领域服务与 HTTP API 合约。
+- `tests/stage5`：Workflow Worker 资源池、Activity registry、HTTP Activity gateway。
+- `tests/stage7`：`async_shop_shared.observability` 的日志、健康检查和指标 payload。
+
+真实服务 e2e 位于 `tests/e2e/test_order_workflows_real_services.py`，默认跳过；设置
+`ASYNC_SHOP_REAL_E2E=1` 并启动 Docker Compose 服务后才会访问 `http://localhost:8000`。
+
+推荐验证命令：
+
+```bash
+/Users/renziyu/.local/bin/uv run pytest
+```
