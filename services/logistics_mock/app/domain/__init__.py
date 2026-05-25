@@ -1,0 +1,1 @@
+"""Logistics Mock domain objects."""

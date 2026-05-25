@@ -2,7 +2,7 @@ import json
 import pathlib
 import unittest
 
-from async_shop.observability import (
+from async_shop_shared.observability import (
     MetricsSnapshot,
     build_health_payload,
     build_structured_log_event,

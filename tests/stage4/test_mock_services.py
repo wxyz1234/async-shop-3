@@ -1,17 +1,17 @@
 import asyncio
 import unittest
 
-from async_shop.apps.mocks import inventory as inventory_app
-from async_shop.apps.mocks import logistics as logistics_app
-from async_shop.apps.mocks import payment as payment_app
-from async_shop.mocks.inventory import InsufficientStock, InventoryMockService
-from async_shop.mocks.logistics import (
+from services.inventory_mock.app import main as inventory_app
+from services.logistics_mock.app import main as logistics_app
+from services.payment_mock.app import main as payment_app
+from services.inventory_mock.app.domain.service import InsufficientStock, InventoryMockService
+from services.logistics_mock.app.domain.service import (
     LogisticsDirection,
     LogisticsEventType,
     LogisticsMockService,
 )
-from async_shop.mocks.payment import PaymentMockService, PaymentStatus
-from async_shop.mocks.profile import (
+from services.payment_mock.app.domain.service import PaymentMockService, PaymentStatus
+from async_shop_shared.mocks.profile import (
     BusinessFailureError,
     MockFailureError,
     MockProfile,

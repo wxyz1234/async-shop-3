@@ -1,11 +1,11 @@
 import pathlib
 import unittest
 
-from async_shop.domain.commerce.models import Merchant, Product, Store
-from async_shop.domain.orders.models import Money, Order, OrderItem
-from async_shop.infrastructure.db.schema import expected_schema_names, migration_paths
-from async_shop.infrastructure.db.state_repository import OrderStateRepository
-from async_shop.workflows.models import OrderState
+from async_shop_shared.domain.commerce.models import Merchant, Product, Store
+from async_shop_shared.domain.orders.models import Money, Order, OrderItem
+from async_shop_shared.infrastructure.db.schema import expected_schema_names, migration_paths
+from async_shop_shared.infrastructure.db.state_repository import OrderStateRepository
+from async_shop_shared.workflows.models import OrderState
 
 
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[2]

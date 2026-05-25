@@ -1,7 +1,7 @@
 import unittest
 
-from async_shop.workflows.activities import ScriptedActivityGateway
-from async_shop.workflows.models import (
+from services.workflow_worker.app.application.activities import ScriptedActivityGateway
+from async_shop_shared.workflows.models import (
     InventoryLockResult,
     LogisticsDirection,
     LogisticsEventType,
@@ -12,8 +12,8 @@ from async_shop.workflows.models import (
     PaymentStatus,
     ReturnCommand,
 )
-from async_shop.workflows.order import OrderWorkflow
-from async_shop.workflows.return_refund import ReturnRefundWorkflow
+from services.workflow_worker.app.domain.workflows.order import OrderWorkflow
+from services.workflow_worker.app.domain.workflows.return_refund import ReturnRefundWorkflow
 
 
 class OrderWorkflowTests(unittest.IsolatedAsyncioTestCase):

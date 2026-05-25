@@ -16,7 +16,7 @@
 示例：
 
 ```python
-from async_shop.observability import build_structured_log_event
+from async_shop_shared.observability import build_structured_log_event
 
 event = build_structured_log_event(
     event="order.state.changed",
@@ -49,7 +49,7 @@ logging.getLogger("async_shop.orders").info(json.dumps(event, ensure_ascii=False
 健康检查 payload 由 `build_health_payload` 生成，统一包含服务名、环境、依赖检查结果和基础指标：
 
 ```python
-from async_shop.observability import MetricsSnapshot, build_health_payload
+from async_shop_shared.observability import MetricsSnapshot, build_health_payload
 
 payload = build_health_payload(
     service="management-api",

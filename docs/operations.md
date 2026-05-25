@@ -23,7 +23,7 @@
    ```
 
    当前最小版本的管理 API 已暴露 `/health`。阶段七新增的健康检查 payload 构造逻辑位于
-   `async_shop.observability.build_health_payload`，后续接入真实依赖探测时应复用该结构。
+   `async_shop_shared.observability.build_health_payload`，后续接入真实依赖探测时应复用该结构。
 
 4. 打开 Temporal UI：
 

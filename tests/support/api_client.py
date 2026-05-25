@@ -1,15 +1,15 @@
 from dataclasses import dataclass
 from typing import Any
 
-from async_shop.apps.management.main import create_app
-from async_shop.config import AppSettings
+from services.management_api.app.main import create_app
+from async_shop_shared.config import AppSettings
 
 
 def build_management_api_client(app_env: str = "e2e") -> Any:
     settings = AppSettings.from_mapping({"APP_ENV": app_env})
     try:
         from fastapi.testclient import TestClient
-    except ImportError:
+    except (ImportError, RuntimeError):
         return _FallbackManagementApiClient(settings)
     return TestClient(create_app(settings))
 

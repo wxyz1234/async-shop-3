@@ -14,11 +14,11 @@ dependencies = [
 ]
 
 [project.scripts]
-async-shop-api = "async_shop.apps.management.main:main"
-async-shop-worker = "async_shop.apps.worker.main:main"
-async-shop-mock-inventory = "async_shop.apps.mocks.inventory:main"
-async-shop-mock-payment = "async_shop.apps.mocks.payment:main"
-async-shop-mock-logistics = "async_shop.apps.mocks.logistics:main"
+async-shop-api = "services.management_api.app.main:main"
+async-shop-worker = "services.workflow_worker.app.main:main"
+async-shop-mock-inventory = "services.inventory_mock.app.main:main"
+async-shop-mock-payment = "services.payment_mock.app.main:main"
+async-shop-mock-logistics = "services.logistics_mock.app.main:main"
 
 [dependency-groups]
 dev = [

@@ -32,63 +32,76 @@ services:
     ports:
       - "8080:8080"
 
-  api:
-    build: .
-    command: uv run async-shop-api
+  management-api:
+    build:
+      context: .
+      dockerfile: services/management_api/Dockerfile
     depends_on:
       - postgres
       - temporal
+      - inventory-mock
+      - payment-mock
+      - logistics-mock
     environment:
+      APP_ENV: docker
       POSTGRES_HOST: postgres
       POSTGRES_DB: async_shop
       POSTGRES_USER: async_shop
       POSTGRES_PASSWORD: async_shop
       TEMPORAL_ADDRESS: temporal:7233
+      INVENTORY_BASE_URL: http://inventory-mock:8001
+      PAYMENT_BASE_URL: http://payment-mock:8002
+      LOGISTICS_BASE_URL: http://logistics-mock:8003
     ports:
       - "8000:8000"
 
-  worker-pool:
-    build: .
-    command: uv run async-shop-worker
+  workflow-worker:
+    build:
+      context: .
+      dockerfile: services/workflow_worker/Dockerfile
     depends_on:
-      - postgres
       - temporal
-      - mock-inventory
-      - mock-payment
-      - mock-logistics
+      - management-api
+      - inventory-mock
+      - payment-mock
+      - logistics-mock
     environment:
-      POSTGRES_HOST: postgres
+      APP_ENV: docker
       TEMPORAL_ADDRESS: temporal:7233
+      API_BASE_URL: http://management-api:8000
+      INVENTORY_BASE_URL: http://inventory-mock:8001
+      PAYMENT_BASE_URL: http://payment-mock:8002
+      LOGISTICS_BASE_URL: http://logistics-mock:8003
       WORKER_POOL_SIZE: 4
 
-  mock-inventory:
-    build: .
-    command: uv run async-shop-mock-inventory
+  inventory-mock:
+    build:
+      context: .
+      dockerfile: services/inventory_mock/Dockerfile
     environment:
-      POSTGRES_HOST: postgres
-      TEMPORAL_ADDRESS: temporal:7233
+      APP_ENV: docker
     ports:
-      - "8101:8101"
+      - "8001:8001"
 
-  mock-payment:
-    build: .
-    command: uv run async-shop-mock-payment
+  payment-mock:
+    build:
+      context: .
+      dockerfile: services/payment_mock/Dockerfile
     environment:
-      POSTGRES_HOST: postgres
-      TEMPORAL_ADDRESS: temporal:7233
+      APP_ENV: docker
       PAYMENT_CALLBACK_DROP_RATE: 0.0
       PAYMENT_CALLBACK_DUPLICATE_RATE: 0.0
     ports:
-      - "8102:8102"
+      - "8002:8002"
 
-  mock-logistics:
-    build: .
-    command: uv run async-shop-mock-logistics
+  logistics-mock:
+    build:
+      context: .
+      dockerfile: services/logistics_mock/Dockerfile
     environment:
-      POSTGRES_HOST: postgres
-      TEMPORAL_ADDRESS: temporal:7233
+      APP_ENV: docker
     ports:
-      - "8103:8103"
+      - "8003:8003"
 
 volumes:
   postgres-data:

@@ -1,6 +1,6 @@
 import unittest
 
-from async_shop.workflows.models import OrderState
+from async_shop_shared.workflows.models import OrderState
 from tests.support.e2e_scenarios import OrderWorkflowScenarioRunner
 
 

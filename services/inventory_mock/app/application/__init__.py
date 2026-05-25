@@ -1,0 +1,1 @@
+"""Inventory Mock application services."""

@@ -1,0 +1,1 @@
+"""Inventory Mock service package."""

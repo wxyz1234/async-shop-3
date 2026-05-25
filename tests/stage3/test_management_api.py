@@ -1,11 +1,11 @@
 import unittest
 
-from async_shop.apps.management.main import create_app
-from async_shop.apps.management_api.handlers import ManagementApi
-from async_shop.apps.management_api.repository import InMemoryOrderRepository
-from async_shop.apps.management_api.routes import route_specs
-from async_shop.apps.management_api.temporal import FakeTemporalClient
-from async_shop.workflows.models import OrderState, PaymentStatus
+from services.management_api.app.main import create_app
+from services.management_api.app.application.handlers import ManagementApi
+from services.management_api.app.infrastructure.repository import InMemoryOrderRepository
+from services.management_api.app.api.routes import route_specs
+from services.management_api.app.infrastructure.temporal import FakeTemporalClient
+from async_shop_shared.workflows.models import OrderState, PaymentStatus
 
 
 class ManagementApiTests(unittest.IsolatedAsyncioTestCase):
@@ -160,6 +160,54 @@ class ManagementApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("bill-1", snapshot.payment["bill_id"])
         self.assertEqual(PaymentStatus.SUCCEEDED, snapshot.payment["status"])
 
+    async def test_internal_workflow_input_returns_order_payload_for_worker(self):
+        await self.repository.save_created_order(
+            order_id="order-1",
+            user_id="user-1",
+            merchant_id="merchant-1",
+            items=[
+                {
+                    "product_id": "sku-1",
+                    "quantity": 2,
+                    "unit_price_cent": 500,
+                    "currency": "CNY",
+                }
+            ],
+            total_amount_cent=1000,
+            currency="CNY",
+            workflow_id="orders/order-1",
+        )
+
+        response = await self.api.workflow_input("order-1")
+
+        self.assertEqual("order-1", response["order_id"])
+        self.assertEqual(1000, response["total_amount_cent"])
+        self.assertEqual({"sku-1": 2}, response["items"])
+
+    async def test_internal_record_order_state_updates_repository_for_worker(self):
+        await self.repository.save_created_order(
+            order_id="order-1",
+            user_id="user-1",
+            merchant_id="merchant-1",
+            items=[
+                {
+                    "product_id": "sku-1",
+                    "quantity": 1,
+                    "unit_price_cent": 500,
+                    "currency": "CNY",
+                }
+            ],
+            total_amount_cent=500,
+            currency="CNY",
+            workflow_id="orders/order-1",
+        )
+
+        response = await self.api.record_workflow_state("order-1", "PAYMENT_PENDING")
+
+        self.assertEqual({"order_id": "order-1", "state": "PAYMENT_PENDING"}, response)
+        snapshot = await self.repository.get_order("order-1")
+        self.assertEqual(OrderState.PAYMENT_PENDING, snapshot.state)
+
     def test_route_specs_match_stage3_development_plan(self):
         self.assertEqual(
             [
@@ -168,6 +216,8 @@ class ManagementApiTests(unittest.IsolatedAsyncioTestCase):
                 ("POST", "/api/v1/orders/{order_id}/cancel"),
                 ("POST", "/api/v1/orders/{order_id}/returns"),
                 ("POST", "/api/v1/payment-callbacks/mock"),
+                ("GET", "/internal/orders/{order_id}/workflow-input"),
+                ("POST", "/internal/orders/{order_id}/states"),
             ],
             [(route.method, route.path) for route in route_specs()],
         )
@@ -187,12 +237,14 @@ class ManagementApiTests(unittest.IsolatedAsyncioTestCase):
                 ("POST", "/api/v1/orders/{order_id}/cancel"),
                 ("POST", "/api/v1/orders/{order_id}/returns"),
                 ("POST", "/api/v1/payment-callbacks/mock"),
+                ("GET", "/internal/orders/{order_id}/workflow-input"),
+                ("POST", "/internal/orders/{order_id}/states"),
             ],
             [
                 (method, route.path)
                 for route in app.routes
                 for method in sorted(getattr(route, "methods", set()))
-                if route.path.startswith("/api/v1")
+                if route.path.startswith(("/api/v1", "/internal"))
             ],
         )
 

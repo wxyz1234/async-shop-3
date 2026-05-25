@@ -2,8 +2,8 @@ import importlib
 import pathlib
 import unittest
 
-from async_shop.config import AppSettings
-from async_shop.service_registry import expected_services
+from async_shop_shared.config import AppSettings
+from async_shop_shared.service_registry import expected_services
 
 
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -47,16 +47,39 @@ class ProjectSkeletonTests(unittest.TestCase):
             "postgres",
             "temporal",
             "temporal-ui",
-            "api",
-            "worker-pool",
-            "mock-inventory",
-            "mock-payment",
-            "mock-logistics",
+            "management-api",
+            "workflow-worker",
+            "inventory-mock",
+            "payment-mock",
+            "logistics-mock",
         ]:
             self.assertIn(f"  {service_name}:", compose)
 
         self.assertIn("POSTGRES_DB: async_shop", compose)
         self.assertIn("TEMPORAL_ADDRESS: temporal:7233", compose)
+
+    def test_runtime_services_have_standard_service_layouts(self):
+        for service_dir in [
+            "management_api",
+            "workflow_worker",
+            "inventory_mock",
+            "payment_mock",
+            "logistics_mock",
+        ]:
+            with self.subTest(service_dir=service_dir):
+                service_root = PROJECT_ROOT / "services" / service_dir
+                dockerfile = service_root / "Dockerfile"
+
+                self.assertTrue(dockerfile.exists(), dockerfile)
+                for app_path in [
+                    "app/main.py",
+                    "app/api",
+                    "app/domain",
+                    "app/application",
+                    "app/infrastructure",
+                    "app/config.py",
+                ]:
+                    self.assertTrue((service_root / app_path).exists(), service_root / app_path)
 
 
 if __name__ == "__main__":

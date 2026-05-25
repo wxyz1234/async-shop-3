@@ -1,14 +1,14 @@
 import asyncio
 import unittest
 
-from async_shop.apps.worker.main import describe_worker
-from async_shop.config import AppSettings
-from async_shop.resource_pool import (
+from services.workflow_worker.app.main import describe_worker
+from async_shop_shared.config import AppSettings
+from services.workflow_worker.app.infrastructure.resource_pool import (
     ActivityCategory,
     ActivityResourcePool,
     ResourcePoolLimits,
 )
-from async_shop.worker import (
+from services.workflow_worker.app.application import (
     build_activity_registry,
     build_idempotency_key,
     build_worker_plan,
