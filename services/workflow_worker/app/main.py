@@ -1,4 +1,8 @@
+from __future__ import annotations
+
 import asyncio
+from collections.abc import Awaitable, Callable
+from typing import TypeVar
 
 from async_shop_shared.config import AppSettings
 from services.workflow_worker.app.application import build_worker_plan
@@ -17,6 +21,9 @@ from services.workflow_worker.app.application.activities import (
 )
 from services.workflow_worker.app.domain.workflows.order import OrderWorkflow
 from services.workflow_worker.app.domain.workflows.return_refund import ReturnRefundWorkflow
+
+
+ClientT = TypeVar("ClientT")
 
 
 def describe_worker(settings: AppSettings | None = None) -> dict[str, object]:
@@ -39,6 +46,30 @@ def describe_worker(settings: AppSettings | None = None) -> dict[str, object]:
 
 def main() -> None:
     asyncio.run(_run_worker())
+
+
+async def connect_temporal_with_retry(
+    connect: Callable[..., Awaitable[ClientT]],
+    address: str,
+    namespace: str,
+    *,
+    attempts: int = 60,
+    delay_seconds: float = 1.0,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> ClientT:
+    for attempt in range(1, attempts + 1):
+        try:
+            return await connect(address, namespace=namespace)
+        except Exception:
+            if attempt == attempts:
+                raise
+            print(
+                f"temporal is not ready at {address}; retrying connection "
+                f"({attempt}/{attempts})",
+                flush=True,
+            )
+            await sleep(delay_seconds)
+    raise RuntimeError("temporal connection retry loop exhausted")
 
 
 def create_health_app(settings: AppSettings | None = None):
@@ -67,7 +98,11 @@ async def _run_worker() -> None:
         raise RuntimeError("temporalio and uvicorn are required to run the worker service") from exc
 
     plan = build_worker_plan()
-    client = await Client.connect(plan.temporal_address, namespace=plan.namespace)
+    client = await connect_temporal_with_retry(
+        Client.connect,
+        plan.temporal_address,
+        plan.namespace,
+    )
     worker = Worker(
         client,
         task_queue=plan.task_queue,

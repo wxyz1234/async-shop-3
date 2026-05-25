@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from dataclasses import dataclass
 from enum import Enum
 
@@ -141,4 +143,3 @@ class PaymentMockService:
             return self._bills[bill_id]
         except KeyError as exc:
             raise PaymentBillNotFound(bill_id) from exc
-

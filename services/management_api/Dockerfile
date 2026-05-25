@@ -12,11 +12,10 @@ RUN apt-get update \
     && curl -LsSf https://astral.sh/uv/install.sh | sh
 
 COPY pyproject.toml uv.lock README.md ./
-RUN uv sync --frozen --no-dev
-
 COPY services ./services
 COPY async_shop_shared ./async_shop_shared
 COPY migrations ./migrations
+RUN uv sync --frozen --no-dev
 
 EXPOSE 8000
 CMD ["uv", "run", "--no-sync", "async-shop-api"]

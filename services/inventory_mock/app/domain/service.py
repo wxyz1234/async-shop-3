@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from dataclasses import dataclass
 from enum import Enum
 
@@ -160,4 +162,3 @@ class InventoryMockService:
                 raise ValueError("sku must not be empty")
             if quantity <= 0:
                 raise ValueError("quantity must be positive")
-

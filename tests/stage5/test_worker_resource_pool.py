@@ -1,7 +1,7 @@
 import asyncio
 import unittest
 
-from services.workflow_worker.app.main import describe_worker
+from services.workflow_worker.app.main import connect_temporal_with_retry, describe_worker
 from async_shop_shared.config import AppSettings
 from services.workflow_worker.app.infrastructure.resource_pool import (
     ActivityCategory,
@@ -147,6 +147,41 @@ class WorkerPlanTests(unittest.TestCase):
         self.assertEqual(first_attempt, retry_attempt)
         self.assertEqual("payment.bill.create:order_id=order-1", first_attempt)
         self.assertEqual("payment.refund:bill_id=bill-1", refund_key)
+
+
+class WorkerStartupTests(unittest.IsolatedAsyncioTestCase):
+    async def test_temporal_connect_retries_until_server_accepts_connections(self):
+        attempts = []
+        sleeps = []
+
+        async def connect(address, *, namespace):
+            attempts.append((address, namespace))
+            if len(attempts) < 3:
+                raise RuntimeError("temporal is not ready")
+            return "client"
+
+        async def sleep(delay_seconds):
+            sleeps.append(delay_seconds)
+
+        client = await connect_temporal_with_retry(
+            connect,
+            "temporal:7233",
+            "default",
+            attempts=3,
+            delay_seconds=0.25,
+            sleep=sleep,
+        )
+
+        self.assertEqual("client", client)
+        self.assertEqual(
+            [
+                ("temporal:7233", "default"),
+                ("temporal:7233", "default"),
+                ("temporal:7233", "default"),
+            ],
+            attempts,
+        )
+        self.assertEqual([0.25, 0.25], sleeps)
 
 
 if __name__ == "__main__":

@@ -8,14 +8,14 @@ services:
     ports:
       - "5432:5432"
     volumes:
-      - postgres-data:/var/lib/postgresql/data
+      - postgres-data:/var/lib/postgresql
 
   temporal:
     image: temporalio/auto-setup:1.29
     depends_on:
       - postgres
     environment:
-      DB: postgresql
+      DB: postgres12
       POSTGRES_SEEDS: postgres
       DB_PORT: 5432
       POSTGRES_USER: async_shop

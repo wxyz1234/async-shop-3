@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from async_shop_shared.config import AppSettings
 
 

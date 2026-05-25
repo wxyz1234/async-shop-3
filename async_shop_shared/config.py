@@ -1,3 +1,4 @@
+import os
 from dataclasses import dataclass
 from typing import Mapping, Optional
 
@@ -55,7 +56,7 @@ class AppSettings:
 
     @classmethod
     def from_mapping(cls, values: Optional[Mapping[str, str]] = None) -> "AppSettings":
-        source = values or {}
+        source = os.environ if values is None else values
         return cls(
             app_env=source.get("APP_ENV", "local"),
             postgres=PostgresSettings(
